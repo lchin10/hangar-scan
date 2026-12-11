@@ -1,0 +1,26 @@
+# Perception sensor specs (Rule 02 deliverable). Simulated values are derated from the datasheet.
+livox_avia:
+  product: Livox Avia
+  datasheet: https://www.livoxtech.com/avia/specs
+  fov_deg: {horizontal: 70.4, vertical: 77.2}   # non-repetitive pattern; simulated as uniform inside the FOV ellipse
+  range_m:
+    min: 1.0      # blind zone not on datasheet; 1 m is a conservative assumption
+    max: 190.0    # datasheet: 190 m @ 10% reflectivity, 100 klx (worst listed case)
+  point_rate_hz: 240000   # first or strongest return
+  noise:          # 1 sigma
+    range_m: 0.03       # sigma at range_ref_m. Datasheet: 0.02 @ 20 m, 80% target, 25 C; derated x1.5
+    range_ref_m: 20.0   # for our matte (not 80%) surfaces at room temperature.
+    # sigma(r) = range_m * max(1, r / range_ref_m): 3 cm to 20 m, 7.5 cm at 50 m, 15 cm at 100 m.
+    # Why it grows with range: the 0.28 deg beam footprint grows linearly (24 cm tall at 50 m),
+    # so on tilted surfaces one return mixes a wider spread of depths; the echo also gets weaker,
+    # which adds timing jitter. Linear growth is the conservative choice; the datasheet gives
+    # precision only at 20 m. Never better than the 20 m value at short range.
+    angle_deg: 0.05     # datasheet "< 0.05"; upper bound used as sigma, per axis
+    outlier_fraction: 0.003   # returns with a random range between the blind zone and the true hit
+    # Why: the datasheet false alarm rate (< 0.0003%, stray light only) ignores mixed-pixel returns
+    # at edges (beam footprint straddles a foreground edge and the background behind it), dust and
+    # partial returns. 0.3% is a derated allowance; outliers land in front of the surface.
+  beam_divergence_deg: {vertical: 0.28, horizontal: 0.03}   # not simulated
+  imu: BMI088 (built in)
+  power_w: 8
+  weight_kg: 0.498
