@@ -1,0 +1,12 @@
+out/
+test-logs/
+__pycache__/
+.venv/
+.pytest_cache/
+docs/
+CLAUDE.md
+kickoff_prompt.md
+.claude/
+.env
+.env.*
+!.env.example
