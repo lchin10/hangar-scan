@@ -20,6 +20,7 @@ from pipeline.localize import HangarMap, refine_pose
 from pipeline.merge import merge
 from replay import write_replay
 from sim.avia import build_scene, check_object, mount_pose, scan
+from sim.husky import drive
 
 ROOT = Path(__file__).resolve().parent
 HANGAR = ROOT / "data" / "Hangar_model.stl"
@@ -85,7 +86,10 @@ def run(object_path, out_dir="out", layout=None, dwell_s=None, progress=lambda f
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     write_ply(out / "scan.ply", points, tags, "hangar-scan stitched cloud, estimated poses")
-    write_replay(out / "replay.html", HANGAR, units, spec, dwell_s, points, when)
+    ground = system["ground_robots"]
+    robots = [{"name": r["name"], "plan": [r["start"][:2], *r["route"]], "track": drive(r["start"], r["route"], ground)}
+              for r in ground["robots"]]
+    write_replay(out / "replay.html", HANGAR, units, spec, dwell_s, points, when, robots)
     result = score(out / "scan.ply", object_path)
     summary = {"layout": layout, "dwell_s": dwell_s, "simulated_scan_time_s": dwell_s, "object_found": len(points) > 0,
                "output_points": len(points),

@@ -10,7 +10,7 @@ from huggingface_hub import CommitOperationAdd, HfApi
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILES = ["app.py", "run.py", "replay.py", "cloud_io.py", "requirements.txt", "config/*.yaml", "eval/*.py", "pipeline/*.py",
-             "sim/*.py", "viewer/*", "data/Hangar_model.stl", "data/b787_10.stl"]
+             "sim/*.py", "viewer/*.html", "viewer/models/husky_a300.*", "data/Hangar_model.stl", "data/b787_10.stl"]
 
 api = HfApi()
 repo = f"{api.whoami()['name']}/hangar-scan"

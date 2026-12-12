@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hangar scan replay</title>
 <style>
-  :root { --bg: #14181c; --panel: #1d2328; --line: #343c43; --text: #e9edf0; --soft: #a3adb5; --scanner: #ff8a5c; --points: #4fd1a5; }
+  :root { --bg: #14181c; --panel: #1d2328; --line: #343c43; --text: #e9edf0; --soft: #a3adb5; --scanner: #ff8a5c; --points: #4fd1a5; --robot: #7db8ff; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
   body { display: flex; flex-direction: column; }
@@ -19,9 +19,9 @@
   button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
   :focus-visible { outline: 2px solid var(--points); outline-offset: 2px; }
   #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
-  #bar[hidden] { display: none; }
   #play { min-width: 76px; } #time { flex: 1; min-width: 60px; accent-color: var(--points); }
   #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .label { position: absolute; left: 0; top: 0; padding: 1px 7px; border-radius: 5px; background: var(--panel); color: var(--robot); font-size: 12px; white-space: nowrap; pointer-events: none; }
   #problem { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--soft); }
   #problem[hidden] { display: none; }
 </style>
@@ -33,19 +33,20 @@
 <div id="view">
   <p id="problem">Loading the 3D view. If it stays empty, the browser cannot reach the 3D library or has no WebGL.</p>
   <div id="views" class="over">
-    <button data-view="overview">Overview</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="below">Low</button><button data-view="object" id="object">Object</button>
+    <button data-view="overview">Overview</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="below">Low</button><button data-view="object" id="object">Object</button><span id="robots" style="display: contents"></span>
     <button id="fov" aria-pressed="true">Fields of view</button>
   </div>
   <div id="legend" class="over">
-    <span><i class="dot" style="background: var(--scanner)"></i>Scanner, with the first 10 m of its field of view</span>
+    <span><i class="dot" style="background: var(--scanner)"></i>Scanner, with the first 10 m of its field of view (bright while recording)</span>
     <span id="legend-points"><i class="dot" style="background: var(--points)"></i>Scanned points</span>
+    <span><i class="dot" style="background: var(--robot)"></i>Robot path: dashed = planned, solid = driven</span>
   </div>
 </div>
 <div id="bar">
   <button id="play">Play</button>
-  <input id="time" type="range" min="0" max="1" step="0.001" value="1" aria-label="Scan time">
+  <input id="time" type="range" min="0" max="1" step="0.1" value="1" aria-label="Scan time">
   <span id="clock"></span>
-  <select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option></select>
+  <select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="20">20×</option></select>
 </div>
 <script type="application/json" id="data">__DATA__</script>
 <script type="module">
@@ -102,10 +103,12 @@ const rim = Array.from({ length: 48 }, (_, i) => {
 const coneGeometry = new THREE.BufferGeometry().setFromPoints(rim.flatMap((p, i) => [new THREE.Vector3(), p, rim[(i + 1) % 48]]));
 const edgeGeometry = new THREE.BufferGeometry().setFromPoints([...rim, rim[0], new THREE.Vector3(), rim[24]]);
 const cones = new THREE.Group();
+const coneLook = new THREE.MeshBasicMaterial({ color: colour('--scanner'), transparent: true, side: THREE.DoubleSide, depthWrite: false });
+const edgeLook = new THREE.LineBasicMaterial({ color: colour('--scanner'), transparent: true });
 for (const s of data.scanners) {
   const pose = new THREE.Matrix4().fromArray(s.pose);
-  const cone = new THREE.Mesh(coneGeometry, new THREE.MeshBasicMaterial({ color: colour('--scanner'), transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false }));
-  const edge = new THREE.Line(edgeGeometry, new THREE.LineBasicMaterial({ color: colour('--scanner'), transparent: true, opacity: 0.55 }));
+  const cone = new THREE.Mesh(coneGeometry, coneLook);
+  const edge = new THREE.Line(edgeGeometry, edgeLook);
   const marker = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 12), new THREE.MeshBasicMaterial({ color: colour('--scanner') }));
   for (const part of [cone, edge, marker]) part.applyMatrix4(pose);
   cones.add(cone, edge);
@@ -113,15 +116,75 @@ for (const s of data.scanners) {
 }
 scene.add(cones);
 
+// Robots: the official Husky model. Its body and its four wheels are separate parts, so the wheels can turn.
+const model = data.robot_model;
+function partMesh(parts) {
+  const group = new THREE.Group();
+  for (const part of parts) {
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(decode(part.triangles, Int16Array), v => v * model.step), 3));
+    shape.computeVertexNormals();
+    group.add(new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: new THREE.Color(...part.colour), side: THREE.DoubleSide })));
+  }
+  return group;
+}
+const ROW = 6;   // a track row: time, x, y, yaw, left wheel angle, right wheel angle
+const robots = data.robots.map(r => {
+  const track = decode(r.track, Float32Array), body = partMesh(model.body), rows = track.length / ROW;
+  const wheels = model.wheels.map(w => {
+    const wheel = partMesh([model.wheel_shapes[w.side]]);
+    wheel.position.fromArray(w.position);
+    wheel.userData.column = w.side === 'left' ? 4 : 5;
+    return wheel;
+  });
+  body.add(...wheels);
+  body.position.z = model.chassis_height;
+  const line = (points, look) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), look);
+  const planned = line(r.plan.map(([x, y]) => new THREE.Vector3(x, y, 0.04)), new THREE.LineDashedMaterial({ color: colour('--robot'), dashSize: 0.8, gapSize: 0.8, transparent: true, opacity: 0.6 }));
+  planned.computeLineDistances();
+  const driven = line(Array.from({ length: rows }, (_, i) => new THREE.Vector3(track[i * ROW + 1], track[i * ROW + 2], 0.06)), new THREE.LineBasicMaterial({ color: colour('--robot') }));
+  scene.add(body, planned, driven);
+  const label = Object.assign(document.createElement('span'), { className: 'label', textContent: r.name.replace('_', ' ') });
+  view.append(label);
+  const button = Object.assign(document.createElement('button'), { textContent: label.textContent, onclick: () => look(r.name) });
+  $('robots').append(button);
+  return { name: r.name, track, rows, body, wheels, driven, label };
+});
+function moveRobots(seconds) {
+  for (const r of robots) {
+    let i = 0;
+    while (i < r.rows - 2 && r.track[(i + 1) * ROW] <= seconds) i++;
+    const at = i * ROW, next = at + ROW;
+    const part = Math.min(1, (seconds - r.track[at]) / (r.track[next] - r.track[at]));
+    const value = column => r.track[at + column] + part * (r.track[next + column] - r.track[at + column]);
+    r.body.position.set(value(1), value(2), model.chassis_height);
+    r.body.rotation.z = value(3);
+    for (const wheel of r.wheels) wheel.rotation.y = value(wheel.userData.column);
+    r.driven.geometry.setDrawRange(0, i + 1);
+  }
+}
+
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
 camera.up.set(0, 0, 1);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.maxDistance = 220;
 const VIEWS = { overview: [62, -78, 62], top: [0, -1, 128], side: [0, -118, 16], below: [44, -40, 1.5] };
-const draw = () => renderer.render(scene, camera);
+let followed = null;   // the robot the camera travels with
+function draw() {
+  renderer.render(scene, camera);
+  for (const r of robots) {   // name tags keep their size, so a 1 m robot can be found in an 80 m hangar
+    const spot = r.body.position.clone().setZ(0.9).project(camera);
+    r.label.hidden = spot.z > 1;
+    r.label.style.transform = `translate(${(spot.x + 1) / 2 * view.clientWidth}px, ${(1 - spot.y) / 2 * view.clientHeight}px) translate(-50%, -130%)`;
+  }
+}
 function look(name) {
   const widen = Math.max(1, 1.5 / camera.aspect);   // step back on narrow screens
-  if (name === 'object') {
+  followed = robots.find(r => r.name === name) ?? null;
+  if (followed) {
+    controls.target.copy(followed.body.position);
+    camera.position.set(-2.2, -1.9, 1.5).multiplyScalar(widen).add(followed.body.position);
+  } else if (name === 'object') {
     controls.target.copy(center);
     camera.position.set(0.6, -0.75, 0.45).multiplyScalar(radius * 3 * widen).add(center);
   } else {
@@ -135,29 +198,40 @@ document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => look(b.d
 $('fov').onclick = () => { cones.visible = !cones.visible; $('fov').setAttribute('aria-pressed', cones.visible); draw(); };
 controls.addEventListener('change', draw);
 
-let playing = false, last = 0;
-function show(t) {
+let playing = false, last = 0, now = data.end_s;   // now = replay time in seconds, last = wall clock of the last frame
+function show(t) {   // t in seconds
   let lo = 0, hi = when.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; when[mid] <= t ? lo = mid + 1 : hi = mid; }
   cloud.setDrawRange(0, lo);
+  const before = followed?.body.position.clone();
+  moveRobots(t);
+  if (followed) {   // carry the camera along by the same step
+    const step = followed.body.position.clone().sub(before);
+    camera.position.add(step);
+    controls.target.add(step);
+    controls.update();
+  }
+  const recording = t <= data.dwell_s;
+  coneLook.opacity = recording ? 0.12 : 0.03;
+  edgeLook.opacity = recording ? 0.7 : 0.25;
   $('time').value = t;
-  $('clock').textContent = `${(t * data.dwell_s).toFixed(1)} of ${data.dwell_s} s`;
+  $('clock').textContent = `${t.toFixed(1)} of ${data.end_s.toFixed(1)} s`;
   draw();
 }
 function setPlaying(on) {
   playing = on;
   $('play').textContent = on ? 'Pause' : 'Play';
-  if (on) { if (+$('time').value >= 1) show(0); last = performance.now(); requestAnimationFrame(tick); }
+  if (on) { if (now >= data.end_s) show(now = 0); last = performance.now(); requestAnimationFrame(tick); }
 }
-function tick(now) {
+function tick(clock) {
   if (!playing) return;
-  const t = Math.min(1, +$('time').value + (now - last) / 1000 * $('speed').value / data.dwell_s);
-  last = now;
-  show(t);
-  t < 1 ? requestAnimationFrame(tick) : setPlaying(false);
+  now = Math.min(data.end_s, now + (clock - last) / 1000 * $('speed').value);
+  last = clock;
+  show(now);
+  now < data.end_s ? requestAnimationFrame(tick) : setPlaying(false);
 }
 $('play').onclick = () => setPlaying(!playing);
-$('time').oninput = () => { setPlaying(false); show(+$('time').value); };
+$('time').oninput = () => { setPlaying(false); show(now = +$('time').value); };
 
 let placed = false;   // the frame can start hidden with no size: place the camera at the first real size
 new ResizeObserver(() => {
@@ -171,11 +245,13 @@ new ResizeObserver(() => {
 }).observe(view);
 
 const empty = when.length === 0;
-$('bar').hidden = empty;
 $('legend-points').hidden = empty;
 $('object').hidden = empty;
-show(1);
-if (!empty && !matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
+$('time').max = data.end_s;
+$('time').step = 0.1;
+$('speed').value = [1, 2, 5, 10, 20].find(x => data.end_s / x <= 20) ?? 20;   // whole run in 20 s or less
+show(now);
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
 </script>
 </body>
 </html>

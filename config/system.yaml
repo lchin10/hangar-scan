@@ -10,6 +10,24 @@ fixed_scanners:
   # 0.3 m apart, 3 mm / 0.3 m ~ 0.6 deg; with the Avia's built-in IMU for roll/pitch, ~0.3 deg.
   survey_error: {position_m: 0.003, angle_deg: 0.3}
 
+ground_robots:       # sim/husky.py: 2 x Clearpath Husky A300
+  # Limits of the real robot: 2.0 m/s, 2.0 m/s2, 2.0 rad/s, 4.0 rad/s2 (Clearpath's own controller settings,
+  # clearpath_common/clearpath_control/config/a300/control/diff_4wd.yaml; 2.0 m/s also on the datasheet).
+  # Derated: about 0.6 m to stop from 1.5 m/s at half the braking power, safer next to an unknown object.
+  speed_m_s: 1.5
+  acceleration_m_s2: 2.0
+  turn_rate_rad_s: 1.0
+  turn_acceleration_rad_s2: 2.0
+  wheel_radius_m: 0.1651      # URDF, outdoor wheel
+  wheel_separation_m: 0.562   # same controller file
+  turn_slip_factor: 1.75      # same file (wheel_separation_multiplier)
+  time_step_s: 0.1
+  # Fixed perimeter routes for now; the planner replaces them. The stairs in the north-east corner
+  # (x 35.7..37.2, y 24.5..34.8) are why husky_1 stops at y = 22 and husky_2 starts at x = 33.
+  robots:
+    - {name: husky_1, start: [-37.5, -33.5, 0], route: [[37.5, -33.5], [37.5, 22.0]]}
+    - {name: husky_2, start: [33.0, 33.5, 180], route: [[-37.5, 33.5], [-37.5, -31.0]]}
+
 localization:        # pipeline/localize.py: orientation-only, prior-regularised point-to-plane ICP onto the hangar map
   icp_stride: 50              # every 50th return feeds ICP; the next offset is held out to judge it
   yaw_step_deg: 0.1           # yaw grid before ICP: offsets over +-3 survey sigma in this step

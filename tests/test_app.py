@@ -28,10 +28,10 @@ def box(path, size, centre):
 
 
 def replay_data(frame):
-    """Points (metres) and times packed into the replay page the visitor sees."""
+    """Points (metres), their times (seconds) and the robots packed into the replay page the visitor sees."""
     data = json.loads(re.search(r'id="data">(.*?)</script>', unescape(frame), re.S)[1])
     points = np.frombuffer(base64.b64decode(data["points"]), "<i2").reshape(-1, 3) * data["step"]
-    return points, np.frombuffer(base64.b64decode(data["when"]), "<f4")
+    return points, np.frombuffer(base64.b64decode(data["when"]), "<f4"), data["robots"]
 
 
 def test_upload_returns_cloud_of_the_object_only(client, tmp_path):
@@ -44,10 +44,11 @@ def test_upload_returns_cloud_of_the_object_only(client, tmp_path):
     assert np.linalg.norm(points - centre, axis=1).max() < 1.5   # no hangar points, no stray outliers
     assert json.load(open(log, encoding="utf-8"))["object_found"] is True
     assert len(units["data"]) == 10
-    shown, when = replay_data(replay)
+    shown, when, robots = replay_data(replay)
     assert 1000 < len(shown) <= 200_000
     assert np.linalg.norm(shown - centre, axis=1).max() < 1.5
-    assert when.min() >= 0 and when.max() <= 1 and (np.diff(when) >= 0).all()   # the viewer relies on scan order
+    assert when.min() >= 0 and 1 < when.max() <= 10 and (np.diff(when) >= 0).all()   # 10 s scan; the viewer relies on scan order
+    assert [r["name"] for r in robots] == ["husky_1", "husky_2"] and all(r["track"] and len(r["plan"]) > 1 for r in robots)
 
 
 def test_part_too_small_to_see_gives_empty_cloud(client, tmp_path):
