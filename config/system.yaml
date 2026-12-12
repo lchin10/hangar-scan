@@ -22,6 +22,8 @@ localization:        # pipeline/localize.py: orientation-only, prior-regularised
 
 merge:               # pipeline/merge.py
   map_clearance_m: 0.15       # drop returns closer than max(this, 3 sigma(range)) to the hangar map
+  near_range_m: 3.0           # drop returns closer than this: beams are dense there, so random
+                              # outliers bunch up and pass the neighbour test (seen up to 2.5 m)
   outlier_radius_m: 0.10      # drop returns with fewer than outlier_min_neighbours within this radius
   outlier_min_neighbours: 3
   voxel_m: 0.03               # output: one averaged point per 3 cm voxel

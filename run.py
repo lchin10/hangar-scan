@@ -18,7 +18,8 @@ from cloud_io import write_ply
 from eval.score import score
 from pipeline.localize import HangarMap, refine_pose
 from pipeline.merge import merge
-from sim.avia import build_scene, mount_pose, scan
+from replay import write_replay
+from sim.avia import build_scene, check_object, mount_pose, scan
 
 ROOT = Path(__file__).resolve().parent
 HANGAR = ROOT / "data" / "Hangar_model.stl"
@@ -44,7 +45,11 @@ def pose_error(estimate, truth):
     return float(np.linalg.norm(estimate[:3, 3] - truth[:3, 3]) * 1000), float(np.degrees(angle))
 
 
-def run(object_path, out_dir="out", layout=None, dwell_s=None):
+def mm(value):
+    return "n/a" if value is None else f"{value:.1f} mm"
+
+
+def run(object_path, out_dir="out", layout=None, dwell_s=None, progress=lambda fraction, text: None):
     sensors, system, layouts = load_config()
     fixed = system["fixed_scanners"]
     layout = layout or fixed["layout"]
@@ -55,13 +60,15 @@ def run(object_path, out_dir="out", layout=None, dwell_s=None):
     rng = np.random.default_rng(system["seed"])
     t0 = time.perf_counter()
 
+    check_object(object_path, HANGAR)
     world = build_scene(HANGAR, object_path)                               # TRUTH side scene
     hangar = HangarMap(HANGAR)                                             # PIPELINE map: hangar only
 
     scans, log = [], []
     print(f"layout {layout}, {len(units)} units, {dwell_s} s dwell")
     print(f"{'unit':12s} {'returns':>10s} | survey: pos mm  ang deg | after ICP: pos mm  ang deg | map RMS mm  | ICP kept")
-    for unit in units:
+    for i, unit in enumerate(units):
+        progress(i / (len(units) + 1), f"Scanner {i + 1} of {len(units)}: scan and find position")
         true_pose = mount_pose(unit)
         prior = perturb(true_pose, fixed["survey_error"], rng)
         local = scan(world, true_pose, spec, int(spec["point_rate_hz"] * dwell_s), rng)
@@ -73,17 +80,20 @@ def run(object_path, out_dir="out", layout=None, dwell_s=None):
         print(f"{unit['name']:12s} {len(local):>10,} | {pos_b:13.1f} {ang_b:8.3f} | {pos_a:16.1f} {ang_a:8.3f} | "
               f"{info['map_rms_before_mm']:5.1f}->{info['map_rms_after_mm']:5.1f} | {info['icp_accepted']}")
 
-    points, tags = merge(hangar, scans, spec, system["merge"])
+    progress(len(units) / (len(units) + 1), "Merging all scans into one point cloud")
+    points, tags, when = merge(hangar, scans, spec, system["merge"])
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     write_ply(out / "scan.ply", points, tags, "hangar-scan stitched cloud, estimated poses")
+    write_replay(out / "replay.html", HANGAR, units, spec, dwell_s, points, when)
     result = score(out / "scan.ply", object_path)
-    summary = {"layout": layout, "dwell_s": dwell_s, "simulated_scan_time_s": dwell_s, "output_points": len(points),
+    summary = {"layout": layout, "dwell_s": dwell_s, "simulated_scan_time_s": dwell_s, "object_found": len(points) > 0,
+               "output_points": len(points),
                "wall_clock_s": time.perf_counter() - t0, "units": log, "score": result}
     (out / "run_log.json").write_text(json.dumps(summary, indent=2, default=str), encoding="utf-8")
     cov = result["coverage"]
     print(f"wrote {out / 'scan.ply'} ({len(points):,} points)  coverage @100 mm {cov[0.1] * 100:.2f}%  "
-          f"@3 mm {cov[0.003] * 100:.2f}%  RMS {result['rms_mm']:.1f} mm  ({summary['wall_clock_s']:.0f} s wall clock)")
+          f"@3 mm {cov[0.003] * 100:.2f}%  RMS {mm(result['rms_mm'])}  ({summary['wall_clock_s']:.0f} s wall clock)")
     return summary
 
 

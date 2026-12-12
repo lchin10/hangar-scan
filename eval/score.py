@@ -58,7 +58,7 @@ if __name__ == "__main__":
     ap.add_argument("--object", default="data/b787_10.stl")
     args = ap.parse_args()
     r = score(args.cloud, args.object)
-    print(f"points {r['points']:,}  accepted (<=100 mm) {r['accepted']:,}  RMS {r['rms_mm']:.1f} mm  area {r['area_m2']:.0f} m2")
+    print(f"points {r['points']:,}  accepted (<=100 mm) {r['accepted']:,}  RMS {'n/a' if r['rms_mm'] is None else round(r['rms_mm'], 1)} mm  area {r['area_m2']:.0f} m2")
     for t, c in r["coverage"].items():
         print(f"coverage @{t * 1000:.0f} mm: {c * 100:.2f}%")
     for s, cov in r.get("coverage_by_sensor", {}).items():

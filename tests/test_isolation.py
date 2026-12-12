@@ -3,7 +3,7 @@ import ast
 from pathlib import Path
 
 PIPELINE = Path(__file__).resolve().parents[1] / "pipeline"
-FORBIDDEN_MODULES = {"sim", "eval", "run"}
+FORBIDDEN_MODULES = {"sim", "eval", "run", "replay", "app"}
 ALLOWED_MESH = "Hangar_model.stl"
 
 

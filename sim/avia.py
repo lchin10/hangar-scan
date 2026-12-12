@@ -9,6 +9,8 @@ Noise model, per return (values and reasons in config/sensors.yaml):
 Scan pattern: Avia's non-repetitive rosette fills a near-round FOV. Simulated as directions
 uniform inside the FOV ellipse; density grows linearly with dwell time.
 """
+from pathlib import Path
+
 import numpy as np
 import open3d as o3d
 
@@ -51,13 +53,28 @@ def mount_pose(unit):
     return pose
 
 
+def load_mesh(path):
+    mesh = o3d.io.read_triangle_mesh(str(path))
+    if not mesh.has_triangles():   # open3d only warns on a missing or unreadable file
+        raise ValueError(f"no triangles in {Path(path).name}")
+    return mesh
+
+
+def check_object(object_path, hangar_path):
+    """Reject an object that cannot be in the hangar, usually an STL in millimetres."""
+    obj, hangar = (load_mesh(p).get_axis_aligned_bounding_box() for p in (object_path, hangar_path))
+    size, centre = obj.get_extent(), obj.get_center()
+    fits = np.all(size <= hangar.get_extent())
+    inside = np.all(centre >= hangar.min_bound) and np.all(centre <= hangar.max_bound)
+    if not (fits and inside):
+        raise ValueError("object is not inside the hangar: size {:.1f} x {:.1f} x {:.1f}, centre ({:.1f}, {:.1f}, {:.1f}). "
+                         "The STL must be in metres, in the hangar frame.".format(*size, *centre))
+
+
 def build_scene(*mesh_paths):
     scene = o3d.t.geometry.RaycastingScene()
     for path in mesh_paths:
-        mesh = o3d.io.read_triangle_mesh(str(path))
-        if not mesh.has_triangles():   # open3d only warns on a missing or unreadable file
-            raise ValueError(f"no triangles in {path}")
-        scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
+        scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(load_mesh(path)))
     return scene
 
 
