@@ -4,7 +4,7 @@ Steps: place returns with the ESTIMATED pose, drop returns that the hangar map e
 are too close to the sensor to trust, drop isolated outliers, then average to one point per voxel.
 """
 import numpy as np
-import open3d as o3d
+from scipy.spatial import cKDTree
 
 from pipeline.localize import transform
 
@@ -13,6 +13,14 @@ def range_sigma(spec, r):
     """Range noise of the sensor model in config/sensors.yaml (public spec, not truth)."""
     noise = spec["noise"]
     return noise["range_m"] * np.maximum(1.0, r / noise["range_ref_m"])
+
+
+def has_neighbours(points, count, radius):
+    """True for points with at least `count` others within `radius`. Asks only for the distance to the count-th
+    neighbour (k = count + 1, as the nearest "neighbour" is the point itself), so dense areas cost no extra time."""
+    tree = cKDTree(points, balanced_tree=False, compact_nodes=False)   # quicker to build, same answers
+    distance, _ = tree.query(points, k=[count + 1], distance_upper_bound=radius, workers=-1)
+    return np.isfinite(distance[:, 0])   # infinite = no such neighbour within the radius
 
 
 def voxel_mean(points, tags, when, size):
@@ -41,6 +49,5 @@ def merge(hangar, scans, spec, cfg):
     points, tags, when = np.vstack(kept), np.concatenate(tags), np.concatenate(when)
     if len(points) == 0:
         return np.empty((0, 3), np.float32), tags, when
-    cloud = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points.astype(np.float64)))
-    _, inliers = cloud.remove_radius_outlier(cfg["outlier_min_neighbours"], cfg["outlier_radius_m"])
+    inliers = has_neighbours(points, cfg["outlier_min_neighbours"], cfg["outlier_radius_m"])
     return voxel_mean(points[inliers], tags[inliers], when[inliers], cfg["voxel_m"])

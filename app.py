@@ -128,4 +128,4 @@ with gr.Blocks(title="Hangar scan", theme=theme, css=CSS) as demo:
 demo.queue(max_size=10)
 
 if __name__ == "__main__":
-    demo.launch(max_file_size="200mb")
+    demo.launch(max_file_size="200mb", ssr_mode=False)   # no Node.js server-side rendering: same page everywhere
