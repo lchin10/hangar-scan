@@ -14,7 +14,7 @@ concurrency: deploy   # one at a time; a newer push waits for the running one
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

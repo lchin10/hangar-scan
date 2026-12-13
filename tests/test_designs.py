@@ -15,7 +15,8 @@ from sim.collisions import check_bridge
 SENSORS, SYSTEM, LAYOUTS = load_config()
 DESIGN = LAYOUTS["crane_and_walls"]
 CRANE, MID360 = SYSTEM["crane"], SENSORS["livox_mid360"]
-TIMETABLE = bridge_drive(20, 10, CRANE)
+FAST = CRANE | {"speed_m_s": 0.5, "acceleration_m_s2": 0.2}   # round numbers for hand-computed times, not our real setting
+TIMETABLE = bridge_drive(20, 10, FAST)
 GIRDER = 21.49   # height of the girders' underside in the STL
 
 
@@ -30,8 +31,8 @@ def tower(tmp_path_factory):
 def test_bridge_keeps_its_speed_and_acceleration_limits():
     """Parked for 10 s, then 32 m at 0.5 m/s with 0.2 m/s2: 32 / 0.5 + 0.5 / 0.2 = 66.5 s."""
     assert np.interp([0, 10, 76.5, 200], *TIMETABLE.T) == pytest.approx([-12, -12, 20, 20])
-    assert np.diff(TIMETABLE[:, 1]).max() / 0.5 <= CRANE["speed_m_s"] + 1e-6
-    assert bridge_drive(-30, 10, CRANE)[-1].tolist() == pytest.approx([10 + 18 / 0.5 + 0.5 / 0.2, -30])
+    assert np.diff(TIMETABLE[:, 1]).max() / 0.5 <= FAST["speed_m_s"] + 1e-6
+    assert bridge_drive(-30, 10, FAST)[-1].tolist() == pytest.approx([10 + 18 / 0.5 + 0.5 / 0.2, -30])
 
 
 def target(columns, tops):

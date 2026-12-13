@@ -3,9 +3,15 @@
 python app.py   ->   http://127.0.0.1:7860
 
 The page has three steps (Upload, Scan, Results). Only the parts a step needs are visible.
+A scan belongs to a private link (?run=...), not to the open page: the visitor can close the page and come back.
 """
+import asyncio
 import json
+import multiprocessing
+import secrets
+import shutil
 import tempfile
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from html import escape
 from pathlib import Path
 
@@ -14,6 +20,10 @@ import gradio as gr
 from run import ROOT, mm, run
 
 EXAMPLE = ROOT / "example"   # a finished run of the sample 787: python run.py --out example
+WORKER = ThreadPoolExecutor(max_workers=1)   # one mission at a time: each needs most of the CPU and about 1.5 GB of memory
+RUNS = {}            # run id -> (folder with its files, its Future). Empty after a restart
+MAX_WAITING = 10     # unfinished runs, the one being scanned included
+MAX_KEPT = 50        # then the oldest results are deleted, about 70 MB each for an aircraft
 STEPS = ("Upload", "Scan", "Results")
 UNIT_COLUMNS = ["Scanner or robot", "Before (deg)", "After (deg)", "Position (mm)", "Corrected"]
 DETAILS = """Each scanner's position is first measured with a survey, which leaves a small angle error. The scanner then
@@ -43,6 +53,14 @@ CSS = """
 .empty p { margin: 0; }
 footer { display: none !important; }
 """
+
+
+# Put the run into the page address, so a reload continues too. Only the browser knows the full address for the link box.
+SHOW_LINK = """(run) => {
+  if (!run) return [run, ''];
+  history.replaceState(null, '', '?run=' + run);
+  return [run, location.origin + location.pathname + '?run=' + run];
+}"""
 
 
 def header(step):
@@ -93,13 +111,61 @@ def saved_run():
     return "<p>Saved run of the sample Boeing 787, made earlier with this same program.</p>" + shown, *files
 
 
-def mission(stl_path, progress=gr.Progress()):
-    """One full run, from the uploaded STL to the results."""
+def scan_and_note(stl_path, out):
+    """Runs in its own process. Progress goes to a file, one line per step, because the page cannot look into this process."""
+    def note(fraction, text):
+        with open(f"{out}/progress.txt", "a", encoding="utf-8") as file:
+            file.write(json.dumps([fraction, text]) + "\n")
+    return run(stl_path, out, progress=note)
+
+
+def mission(stl_path, out):
+    """One full run in a fresh process. Inside this one it would freeze the page for seconds, and a crash would end the server."""
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as process:
+        return process.submit(scan_and_note, stl_path, out).result()
+
+
+def latest(out):
+    """(fraction, text) of the last finished line in the progress file."""
+    file = Path(out) / "progress.txt"
+    lines = file.read_text(encoding="utf-8").split("\n")[:-1] if file.exists() else []
+    return json.loads(lines[-1]) if lines else (0, "Waiting to start")
+
+
+def begin(stl_path):
+    """Put a mission in line and return its id. The id is the only key to the results, so it must be impossible to guess."""
     if not stl_path:
         raise gr.Error("Choose an STL file first.", title="No file yet")
-    out = tempfile.mkdtemp(prefix="hangar_scan_")   # one folder per run, so visitors never share files
+    if sum(not job.done() for _, job in RUNS.values()) >= MAX_WAITING:
+        raise gr.Error("Too many scans are waiting. Try again in a few minutes.", title="Busy")
+    while len(RUNS) >= MAX_KEPT:   # the oldest is always finished, since at most MAX_WAITING are not
+        shutil.rmtree(RUNS.pop(next(iter(RUNS)))[0], ignore_errors=True)
+    run_id, out = secrets.token_urlsafe(16), tempfile.mkdtemp(prefix="hangar_scan_")   # one folder per run, so visitors never share files
+    RUNS[run_id] = out, WORKER.submit(mission, stl_path, out)
+    return run_id
+
+
+def linked_run(request: gr.Request):
+    """The run id in the page address, empty for a normal visit."""
+    run_id = request.query_params.get("run", "")
+    if run_id and run_id not in RUNS:
+        raise gr.Error("These results are no longer on the server. Please scan the object again.", title="Link not found")
+    return run_id
+
+
+async def follow(run_id, progress=gr.Progress()):
+    """Show the progress of a run until it ends, then its results. Closing the page stops only this, not the run."""
+    if not run_id:
+        return [gr.skip()] * 5   # a normal visit: nothing to show yet
+    if run_id not in RUNS:
+        raise gr.Error("These results are no longer on the server. Please scan the object again.", title="Link not found")
+    out, job = RUNS[run_id]
+    while not job.done():
+        fraction, text = latest(out)
+        progress(fraction, desc=text)
+        await asyncio.sleep(0.5)
     try:
-        summary = run(stl_path, out, progress=lambda fraction, text: progress(fraction, desc=text))
+        summary = job.result()
     except ValueError as error:   # bad or misplaced STL: the message is written for the user
         raise gr.Error(str(error), title="This STL can't be scanned") from error
     return results(summary, out)
@@ -122,9 +188,11 @@ with gr.Blocks(title="Hangar scan", theme=theme, css=CSS) as demo:
         with gr.Row():
             sample = gr.Button("Use the sample Boeing 787")
             start = gr.Button("Start scan", variant="primary")
-        gr.HTML("<p>The scan takes one to two minutes and needs no settings.</p>", padding=False)
+        gr.HTML("<p>A large aircraft takes about four minutes, a small part one to two. No settings needed.</p>", padding=False)
         example = gr.Button("See a finished Boeing 787 scan", visible=(EXAMPLE / "run_log.json").exists())
     with gr.Column(visible=False) as scan_part:
+        link = gr.Textbox(label="Your private link", interactive=False, show_copy_button=True,
+                          info="You can close this page. Open this link later to see the progress or the finished results.")
         status = gr.HTML("<div class='status'></div>")   # Gradio draws the progress bar over this area
     with gr.Column(visible=False) as result_part:
         replay = gr.HTML(padding=False)
@@ -138,16 +206,22 @@ with gr.Blocks(title="Hangar scan", theme=theme, css=CSS) as demo:
                                  column_widths=["28%", "18%", "18%", "20%", "16%"])
             log = gr.DownloadButton("Download run log (.json)", size="md")
 
+    run_id = gr.Textbox(visible=False)
     parts = [head, upload_part, scan_part, result_part]
+    shown = [result, cloud, log, table, replay]
     sample.click(lambda: str(ROOT / "data" / "b787_10.stl"), None, stl, api_name=False)
-    # One mission at a time: each needs most of the CPU and about 1.5 GB of memory.
-    scan = start.click(lambda: show(1), None, parts, api_name=False, show_progress="hidden").then(
-        mission, stl, [result, cloud, log, table, replay], concurrency_limit=1, show_progress_on=status, api_name="mission")
-    scan.success(lambda: show(2), None, parts, api_name=False, show_progress="hidden")
-    scan.failure(lambda: show(0), None, parts, api_name=False, show_progress="hidden")
-    example.click(saved_run, None, [result, cloud, log, table, replay], api_name="example").success(
+    # A scan is followed in the same way from the Start button and from its link
+    for begun, name in ((start.click(begin, stl, run_id, api_name="start", show_progress="hidden"), "results"),
+                        (demo.load(linked_run, None, run_id, api_name=False, show_progress="hidden"), False)):
+        scan = begun.success(lambda run, url: (*show(1 if run else 0), url), [run_id, link], [*parts, link], js=SHOW_LINK,
+                             api_name=False, show_progress="hidden").success(
+            follow, run_id, shown, concurrency_limit=None, show_progress_on=status, api_name=name)
+        scan.success(lambda run: show(2 if run else 0), run_id, parts, api_name=False, show_progress="hidden")
+        scan.failure(lambda: show(0), None, parts, api_name=False, show_progress="hidden")
+    example.click(saved_run, None, shown, api_name="example").success(
         lambda: show(2), None, parts, api_name=False, show_progress="hidden")
-    again.click(lambda: (*show(0), None), None, [*parts, stl], api_name=False, show_progress="hidden")
+    again.click(lambda: (*show(0), None), None, [*parts, stl], js="() => history.replaceState(null, '', location.pathname)",
+                api_name=False, show_progress="hidden")
 
 demo.queue(max_size=10)
 

@@ -5,13 +5,15 @@ one side), because a surface is only scanned from the side it faces. Parts that 
 opposite sides. Again and again, the robot that is free:
   1. updates the floor map with everything the robots and the mounted scanners have seen so far
   2. finds the shortest route to every reachable spot, and counts the new views each route would give
-  3. drives the route with the most new views per second, and scans all the way
+  3. drives the route with the most new views per second, and scans all the way: at transit speed far from the object,
+     at scan speed near it
 A robot stops when no route adds enough, or not enough for the time it takes. Other robots' routes are kept clear, so two robots never meet.
 
 Only scanned points and estimated positions are used. `robot` is the real robot's command interface: wait() and go().
 """
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from scipy.spatial import cKDTree
 
 from pipeline.floor_map import Routes
 from pipeline.merge import has_neighbours, near_limit, object_returns, place_moving
@@ -65,7 +67,10 @@ class Crew:
         self.floor, self.hangar, self.inside, self.ground, self.spec = floor, hangar, inside, ground, spec
         self.cfg, self.merge, self.match = system["planner"], system["merge"], system["robot_localization"]
         self.height = ground["lidar"]["height_m"]
-        battery = ground["battery"]
+        battery, rate = ground["battery"], ground["turn_rate_rad_s"]
+        # What a waypoint costs on top of its metres: an average turn of 45 degrees, plus stopping and starting again
+        self.corner_s = (np.pi / 4 / rate + rate / ground["turn_acceleration_rad_s2"]
+                         + ground["scan_speed_m_s"] / ground["acceleration_m_s2"])
         self.time_limit = min(self.cfg["max_time_s"], battery["runtime_h"] * 3600 * (1 - battery["keep_share"]))
         self.robots = [{"robot": r, "pose": np.array(s, float), "clock": 0.0, "recorded": 0.0, "legs": [], "route": None,
                         "plan": [np.array(s[:2], float)], "data": []} for r, s in zip(robots, starts)]
@@ -89,7 +94,7 @@ class Crew:
         unit["clock"] = unit["recorded"]
 
         def learn():
-            self.floor.add_object(found, self.cfg["robot_hit_weight"])
+            self.floor.add_object(found, robot=True)
             times = np.arange(0.5, max(0.6, seconds[-1]), 1.0)
             for t, spot in zip(times, at(path, times)):
                 self.floor.look(spot[:2], world[(seconds >= t - 0.5) & (seconds < t + 0.5)])
@@ -112,6 +117,15 @@ class Crew:
         for turn in (1, -1):
             self.seen[cell[0][column[hanging]], cell[1][column[hanging]], (side[hanging] + turn) % SIDES] = True
 
+    def speed_limit(self):
+        """Function: places (N, 2) -> speed limit there (N,), slow near everything known of the object at this moment."""
+        columns = self.floor.object_columns()[0]
+        slow, fast = self.ground["scan_speed_m_s"], self.ground["transit_speed_m_s"]
+        if len(columns) == 0:
+            return lambda places: np.full(len(places), fast)
+        tree = cKDTree(columns)
+        return lambda places: np.where(tree.query(places)[0] <= self.ground["scan_within_m"], slow, fast)
+
     def best_route(self, unit):
         """Waypoints of the route with the most new views per second, or None."""
         others = [u for u in self.robots if u is not unit]
@@ -124,7 +138,8 @@ class Crew:
             return None
         metres = routes.metres[self.floor.cells(spots)]
         spot, view, _ = self.views(spots)
-        seconds = metres / self.ground["speed_m_s"] + 3 + self.cfg["replan_time_s"]
+        speed_at = self.speed_limit()
+        seconds = metres / speed_at(unit["pose"][None, :2]) + 2 * self.corner_s + self.cfg["replan_time_s"]
         promise = np.bincount(spot, minlength=len(spots)) / seconds
         views = len(self.floor.object_columns()[0]) * SIDES
         enough = self.cfg["min_gain"] * views
@@ -136,8 +151,8 @@ class Crew:
             waypoints = routes.to(spots[i])
             passed = along(unit["pose"], waypoints, 2.0)
             gain = len(np.unique(self.views(passed)[1]))
-            length = np.hypot(*np.diff(np.vstack([unit["pose"][:2], waypoints]), axis=0).T).sum()
-            rate = gain / (length / self.ground["speed_m_s"] + 1.5 * len(waypoints) + self.cfg["replan_time_s"])
+            steps = np.hypot(*np.diff(passed, axis=0).T)
+            rate = gain / ((steps / speed_at((passed[1:] + passed[:-1]) / 2)).sum() + self.corner_s * len(waypoints) + self.cfg["replan_time_s"])
             if gain >= enough and rate >= worth and rate > best[0]:
                 best = (rate, waypoints)
         return self.approach(unit, routes, spots) if best[1] is None else best[1]
@@ -177,6 +192,6 @@ class Crew:
             start = unit["pose"].copy()
             self.mark(along(start, waypoints, 2.0))           # reserve these views, so the other robot looks elsewhere
             unit["plan"] += list(waypoints)
-            self.record(unit, unit["robot"].go(waypoints, start), after)
+            self.record(unit, unit["robot"].go(waypoints, start, self.speed_limit()), after)
             unit["route"] = (start, waypoints)
             progress(unit["clock"])

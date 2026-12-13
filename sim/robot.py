@@ -21,12 +21,12 @@ class Robot:
         leg[:, 0] = np.linspace(0, seconds, len(leg))
         return self._record(leg + [0, *self.track[-1, 1:]])
 
-    def go(self, waypoints, believed):
+    def go(self, waypoints, believed, speed_at=None):
         """Drive along waypoints [[x, y], ...]. believed: where the robot thinks it is now. It steers by that, so the
-        real route is shifted by its position error."""
+        real route is shifted by its position error. speed_at: speed limit for believed places, see sim.husky.drive."""
         x, y, yaw = self.track[-1, 1:4]
         shift = np.array([x, y]) - believed[:2]
-        leg = drive([x, y, np.degrees(yaw)], np.asarray(waypoints) + shift, self.ground)
+        leg = drive([x, y, np.degrees(yaw)], np.asarray(waypoints) + shift, self.ground, speed_at and (lambda places: speed_at(places - shift)))
         leg[:, 4:] += self.track[-1, 4:]
         return self._record(leg)
 

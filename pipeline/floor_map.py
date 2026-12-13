@@ -35,9 +35,11 @@ class FloorMap:
         ij = np.floor((np.asarray(xy) + [HALF_X, HALF_Y]) / (size or self.cell)).astype(int)
         return tuple(np.clip(ij, 0, np.array(shape) - 1).T)
 
-    def add_object(self, points, weight=1.0):
-        """weight: how much a return counts as proof of an object. Robot returns count less, their places are less exact."""
+    def add_object(self, points, robot=False):
+        """robot: these are returns of a driving robot. Their places are less exact, so each counts less as proof of an
+        object. But they come from close by with little noise, so they show lower obstacles than the far wall scanners."""
         low, high = self.cfg["band_m"]
+        low, weight = (self.cfg["robot_low_m"], self.cfg["robot_hit_weight"]) if robot else (low, 1.0)
         in_way = points[(points[:, 2] > low) & (points[:, 2] < high)]
         np.add.at(self.hits, self.cells(in_way[:, :2]), 1)
         height = np.clip(points[:, 2].astype(int), 0, ROOF - 1)

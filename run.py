@@ -15,7 +15,7 @@ import yaml
 from scipy.spatial.transform import Rotation
 
 from cloud_io import write_ply
-from eval.score import score
+from eval.score import coverage_over_time, score
 from hangar import BRIDGE_X, PARKED
 from pipeline.crane import bridge_target
 from pipeline.explore import Crew
@@ -186,6 +186,7 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
     robots, robot_log = [], []
     print(f"{'robot':12s} {'returns':>10s} | odometry only: worst mm  deg | after ICP: worst mm  deg | map RMS mm  | ICP kept")
     for robot, start, unit in zip(crew_robots, starts, crew.robots):
+        progress(done, f"Finding the exact path of {robot.name.replace('_', ' ')}")
         robots.append({"name": robot.name, "plan": [p.tolist() for p in unit["plan"]], "track": robot.track})
         # Whole drive at once, more exact than leg by leg: late legs also correct early ones
         local, seconds = np.vstack([d[0] for d in unit["data"]]), np.concatenate([d[1] for d in unit["data"]])
@@ -206,6 +207,7 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
               f"{info['map_rms_before_mm']:5.1f}->{info['map_rms_after_mm']:5.1f} | {info['icp_accepted']}")
     print("Battery (Rule 03): " + ", ".join(f"{r['name']} used {r['battery_used'] * 100:.1f}%, recharge {r['recharge_min']:.1f} min" for r in robot_log))
     scan_time = max(*(start + seconds for _, _, start, seconds in scans), *(float(r["track"][-1, 0]) for r in robots))
+    progress(done, "Checking for collisions")
     collisions, closest = check({r.name: r.track for r in crew_robots}, lidar["height_m"], HANGAR, object_path)
     touched, closest["crane"] = check_bridge(timetable, HANGAR, object_path)
     collisions = sorted(collisions + touched, key=lambda c: c["time_s"])
@@ -219,9 +221,12 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     write_ply(out / "scan.ply", points, tags, "hangar-scan stitched cloud, estimated poses")
-    if replay:
-        write_replay(out / "replay.html", HANGAR, scans, timetable, points, when, robots, lidar, lidar_spec, collisions)
     result = score(out / "scan.ply", object_path)
+    if replay:
+        progress(count / (count + 1), "Preparing the 3D replay")
+        growth = coverage_over_time(points, when, object_path, scan_time)
+        growth[-1][1] = result["coverage"][0.1]   # end on the score itself, which uses ten times more surface samples
+        write_replay(out / "replay.html", HANGAR, scans, timetable, points, when, robots, lidar, lidar_spec, collisions, growth)
     summary = {"layout": layout, "simulated_scan_time_s": scan_time, "crane_moved_m": abs(float(timetable[-1, 1]) - BRIDGE_X), "object_found": len(points) > 0,
                "output_points": len(points),
                "wall_clock_s": time.perf_counter() - t0, "units": log, "robots": robot_log, "collisions": collisions, "closest_approach_m": closest, "score": result}

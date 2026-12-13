@@ -52,6 +52,21 @@ def score(cloud_path, object_path, n_samples=1_000_000, seed=0):
     return result
 
 
+def coverage_over_time(points, when, object_path, end_s, step_s=1.0, n_samples=100_000):
+    """How the finished cloud grew, for the replay. points (N, 3) in metres, when (N,): second each point was first seen.
+    Returns rows [time s, share of the surface within 100 mm of a point seen so far, points seen so far]."""
+    waiting, _ = trimesh.sample.sample_surface(trimesh.load(object_path), n_samples, seed=0)
+    rows, began, when = [[0.0, 0.0, 0]], -np.inf, np.minimum(when, end_s)
+    for t in [*np.arange(step_s, end_s, step_s), end_s]:
+        new = points[(when > began) & (when <= t)]
+        if len(new):   # a sample stays covered, so only the waiting ones are checked against the new points
+            distance, _ = cKDTree(new).query(waiting, distance_upper_bound=ACCEPT_M)
+            waiting = waiting[distance > ACCEPT_M]
+        rows.append([float(t), 1 - len(waiting) / n_samples, rows[-1][2] + len(new)])
+        began = t
+    return rows
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cloud")

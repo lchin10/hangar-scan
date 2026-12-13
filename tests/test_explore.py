@@ -128,10 +128,20 @@ def test_robot_stops_when_the_rest_is_not_worth_the_drive(hangar):
 
 def test_robot_points_count_less_as_proof_of_an_object(floor):
     point = np.array([[3.5, 4.5, 0.2]])
-    floor.add_object(np.tile(point, (30, 1)), PLANNER["robot_hit_weight"])
+    floor.add_object(np.tile(point, (30, 1)), robot=True)
     assert len(floor.object_columns()[0]) == 0
-    floor.add_object(np.tile(point, (10, 1)), PLANNER["robot_hit_weight"])
+    floor.add_object(np.tile(point, (10, 1)), robot=True)
     assert len(floor.object_columns()[0]) == 1
+
+
+def test_robot_sees_lower_obstacles_than_the_wall_scanners(hangar):
+    """A 13 cm high skid, such as under a helicopter: only a robot's own returns make it an obstacle."""
+    skid = np.tile([[3.5, 4.5, 0.13]], (50, 1))
+    for robot in (False, True):
+        floor = FloorMap(hangar, PLANNER)
+        before = floor.hits.sum()
+        floor.add_object(skid, robot=robot)
+        assert (floor.hits.sum() > before) == robot
 
 
 def test_robot_behind_unchecked_floor_still_approaches_the_object(hangar):

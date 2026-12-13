@@ -22,7 +22,8 @@
   #play { min-width: 76px; } #time { flex: 1; min-width: 60px; accent-color: var(--points); }
   #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .label { position: absolute; left: 0; top: 0; padding: 1px 7px; border-radius: 5px; background: var(--panel); color: var(--robot); font-size: 12px; white-space: nowrap; pointer-events: none; }
-  #hits { margin: 0; white-space: nowrap; } #hits.hit { color: var(--hit); font-weight: 600; }
+  #counts { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--soft); }
+  #counts b { color: var(--text); font-variant-numeric: tabular-nums; } #hits { margin: 0; } #hits.hit { color: var(--hit); font-weight: 600; }
   .over { z-index: 1; }   /* buttons stay above the name tags */
   #problem { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--soft); }
   #problem[hidden] { display: none; }
@@ -49,8 +50,8 @@
   <button id="play">Play</button>
   <input id="time" type="range" min="0" max="1" step="0.1" value="1" aria-label="Scan time">
   <span id="clock"></span>
-  <p id="hits" role="status"></p>
   <select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="20">20×</option></select>
+  <div id="counts"><span>Surface covered <b id="covered"></b> (within 100 mm)</span><span>Points <b id="count"></b></span><span id="hits" role="status"></span></div>
 </div>
 <script type="application/json" id="data">__DATA__</script>
 <script type="module">
@@ -264,6 +265,14 @@ function showHits(seconds) {
   $('hits').textContent = latest ? `Collisions: ${past.length}. ${latest.time_s} s: ${latest.robot} (${latest.part}) touched ${latest.touched}` : 'Collisions: 0';
 }
 
+// How far the scan is: straight line between the two rows around this moment
+function showGrowth(seconds) {
+  const later = data.growth.findIndex((row, i) => i > 0 && row[0] >= seconds), next = later < 0 ? data.growth.length - 1 : later, from = data.growth[next - 1], to = data.growth[next];
+  const part = Math.min(1, (seconds - from[0]) / (to[0] - from[0])), value = column => from[column] + part * (to[column] - from[column]);
+  $('covered').textContent = `${(value(1) * 100).toFixed(1)}%`;
+  $('count').textContent = Math.round(value(2)).toLocaleString('en');
+}
+
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
 camera.up.set(0, 0, 1);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -310,6 +319,7 @@ function show(t) {   // t in seconds
   moveBridge(t);
   for (const s of scanners) s.beams.userData.light(s.scans.some(([start, end]) => start <= t && t <= end));
   showHits(t);
+  showGrowth(t);
   if (followed) {   // carry the camera along by the same step
     const step = spotOf(followed).sub(before);
     camera.position.add(step);

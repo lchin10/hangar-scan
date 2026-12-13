@@ -14,8 +14,9 @@ fixed_scanners:
   survey_error: {position_m: 0.003, angle_deg: 0.3}
 
 crane:               # the hangar's own bridge crane carries two scanners under its west girder
-  speed_m_s: 0.5            # 30 m/min; catalogues list 20 to 100 m/min for this class
-  acceleration_m_s2: 0.2
+  # Only the bridge moves. Trolley and hoist stay parked for the whole scan, so they need no speed.
+  speed_m_s: 0.33           # 20 m/min, the slow end of the 20 to 100 m/min in catalogues: denser points, and an aircraft may stand below
+  acceleration_m_s2: 0.1    # sway: the hook swings out by at most 2a/g = 1.2 deg, 4 cm on 2 m of rope
   position_error_m: 0.01    # 1 sigma per axis, our assumption: laser distance sensor plus play of the bridge on its rails
   reach_x_m: [-37, 38]      # the middle of the bridge can get this far along its rails
   roof_points_m2_s: 10      # a flat roof counts as scanned where this many points per second land on 1 m2; fewer do not survive the outlier filter
@@ -25,11 +26,13 @@ crane:               # the hangar's own bridge crane carries two scanners under 
 ground_robots:       # sim/husky.py: 2 x Clearpath Husky A300
   # Limits of the real robot: 2.0 m/s, 2.0 m/s2, 2.0 rad/s, 4.0 rad/s2 (Clearpath's own controller settings,
   # clearpath_common/clearpath_control/config/a300/control/diff_4wd.yaml; 2.0 m/s also on the datasheet).
-  # Derated: about 0.6 m to stop from 1.5 m/s at half the braking power, safer next to an unknown object.
-  speed_m_s: 1.5
-  acceleration_m_s2: 2.0
-  turn_rate_rad_s: 1.0
-  turn_acceleration_rad_s2: 2.0
+  # We plan far below them. Full braking stays in reserve for an emergency stop.
+  transit_speed_m_s: 1.2      # safety: below the 5 km/h (1.4 m/s) that airports allow vehicles next to aircraft
+  scan_speed_m_s: 0.5         # density and safety: 1000 points per cm of path, 6 cm emergency braking distance; 0.3 and 0.8 were compared, see DECISIONS.md
+  scan_within_m: 10           # this near the object the robot drives at scan speed: as far as its views count (view_range_m)
+  acceleration_m_s2: 0.5      # pose error: a quarter of the limit, so wheels do not slip and the lidar post does not shake
+  turn_rate_rad_s: 0.6        # pose error: 34 deg/s; wheels scrub sideways in a turn, and 0.1 s of time error is then 3.4 deg
+  turn_acceleration_rad_s2: 1.0   # pose error: a quarter of the limit, same reason as above
   wheel_radius_m: 0.1651      # URDF, outdoor wheel
   wheel_separation_m: 0.562   # same controller file
   turn_slip_factor: 1.75      # same file (wheel_separation_multiplier)
@@ -50,7 +53,7 @@ ground_robots:       # sim/husky.py: 2 x Clearpath Husky A300
     wheel_scale: 0.01         # tyre pressure and wear: 1 m rolled is really 0.99..1.01 m
     wheel_slip: 0.02          # random part of each step
     turn_slip_m_rad: 0.01     # wheels scrub sideways when turning on the spot
-    gyro_bias_deg_s: 0.02     # left after zeroing the gyro at standstill; 94 s of driving gives about 2 deg
+    gyro_bias_deg_s: 0.02     # left after zeroing the gyro at standstill; 100 s of driving gives about 2 deg
     gyro_noise_deg_sqrt_s: 0.005
     gyro_scale: 0.005
   # Parking spots [x, y, heading deg]: two opposite corners, under the catwalk, where no object should stand.
@@ -64,9 +67,10 @@ planner:             # pipeline/floor_map.py and pipeline/explore.py
   cell_m: 0.25                # floor map resolution
   band_m: [0.15, 0.95]        # anything between these heights blocks the robot (0.65 m tall + 0.30 m spare)
   min_hits: 5                 # lidar returns that make a cell blocked; fewer may be random outliers
+  robot_low_m: 0.12           # ... and for what a robot sees itself from close by, already from this height
   min_hits_m3: 5              # returns that make a cubic metre part of the object; stray returns are filtered out before, at most 1 was left
   robot_hit_weight: 0.125     # a robot's return counts this much towards min_hits_m3: 40 of them are needed
-  obstacle_margin_m: 0.85     # robot centre to obstacle: 0.60 m half diagonal + 0.25 m spare (worst position error seen: 0.18 m)
+  obstacle_margin_m: 0.85     # robot centre to obstacle: 0.60 m half diagonal + 0.25 m spare (worst position error seen: 0.20 m)
   unknown_margin_m: 0.65      # robot centre to floor nobody has checked yet
   robot_margin_m: 2.0         # robot centre to the other robot's route
   look_range_m: 10.0          # a robot trusts its own lidar for free floor up to this distance
@@ -76,7 +80,7 @@ planner:             # pipeline/floor_map.py and pipeline/explore.py
   replan_time_s: 1.0          # standstill before each new leg
   hanging_m: 2                # a part whose lowest point is at least this high needs views from two opposite sides, not four
   min_gain: 0.005             # stop when no route adds at least this share of the object's views
-  min_gain_per_s: 0.0008      # ... or, after a robot's first drive, at least this share per second of driving
+  min_gain_per_s: 0.0006      # ... or, after a robot's first drive, at least this share per second of driving. On the 787, 0.0008 stopped at 97.6% coverage and 0.0005 drove 150 s for the last 0.2%
   max_time_s: 400
 
 localization:        # pipeline/localize.py: orientation-only, prior-regularised point-to-plane ICP onto the hangar map
@@ -101,7 +105,7 @@ robot_localization:  # pipeline/robot_localize.py: the robot's whole path, fitte
   cost_cap_m: 0.2
 
 merge:               # pipeline/merge.py
-  map_clearance_m: 0.15       # drop returns closer than max(this, 3 sigma(range)) to the hangar map
+  map_clearance_m: 0.09       # drop returns closer than max(this, 3 sigma(range)) to the hangar map; 0.09 = 3 sigma up close
   near_range_m:               # drop returns closer than this to the sensor
     standing: 3.0             # beams are dense there, so random outliers bunch up and pass the
                               # neighbour test (seen up to 2.5 m)

@@ -1,5 +1,9 @@
 """Scorer must reproduce GMR's published score card for their sample run."""
-from eval.score import score
+import numpy as np
+import pytest
+import trimesh
+
+from eval.score import coverage_over_time, score
 
 
 def test_matches_gmr_sample_card():
@@ -9,3 +13,23 @@ def test_matches_gmr_sample_card():
     assert abs(r["coverage"][0.003] - 0.0013) < 0.0005
     assert abs(r["coverage_by_sensor"][1][0.100] - 0.108) < 0.002
     assert abs(r["area_m2"] - 2128) < 2
+
+
+def test_coverage_grows_with_the_points_seen_so_far(tmp_path):
+    """A 2 m plate: left half scanned in the first 3 s, right half at the very end. One point far away covers nothing."""
+    trimesh.creation.box((2, 2, 0.001)).export(tmp_path / "plate.stl")
+    x, y = np.meshgrid(np.arange(-1, 1.01, 0.05), np.arange(-1, 1.01, 0.05))
+    points = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
+    when = np.where(points[:, 0] < 0, 2.5, 9.7).astype(np.float32)
+    points, when = np.vstack([points, [50, 0, 0]]), np.append(when, np.float32(5))
+    rows = coverage_over_time(points, when, tmp_path / "plate.stl", 9.7)
+    share, count = {t: s for t, s, _ in rows}, {t: n for t, _, n in rows}
+    assert rows[0] == [0, 0, 0] and rows[-1][0] == 9.7
+    assert share[2] == 0 and share[3] == pytest.approx(0.52, abs=0.03) and share[9] == share[3]   # half, and 10 cm past it
+    assert count[4] == count[3] and count[5] == count[4] + 1
+    assert rows[-1][1:] == [1, len(points)]
+
+
+def test_coverage_stays_zero_without_points(tmp_path):
+    trimesh.creation.box((1, 1, 1)).export(tmp_path / "box.stl")
+    assert coverage_over_time(np.empty((0, 3)), np.empty(0), tmp_path / "box.stl", 2.5)[-1] == [2.5, 0, 0]

@@ -22,8 +22,9 @@ def box(path, size, centre):
 def test_driving_into_the_object_is_logged_with_time_and_part(tmp_path):
     """The Husky is 0.99 m long, so its front is 0.49 m ahead of its centre and meets the box at x = 5 once it has
     driven about 4.5 m: 4.5 / 1.5 m/s + 0.375 s for speeding up = 3.4 s."""
+    fast = GROUND | {"transit_speed_m_s": 1.5, "acceleration_m_s2": 2.0}
     wall = box(tmp_path / "box.stl", (1, 4, 2), (5.5, 0, 1))
-    collisions, closest = check({"husky_1": drive([0, 0, 0], [[10, 0]], GROUND)}, LIDAR, HANGAR, wall)
+    collisions, closest = check({"husky_1": drive([0, 0, 0], [[10, 0]], fast)}, LIDAR, HANGAR, wall)
     assert len(collisions) == 1                                  # one entry for one continuous contact
     hit = collisions[0]
     assert (hit["robot"], hit["touched"]) == ("husky_1", "object") and hit["part"] in ("body", "wheel")

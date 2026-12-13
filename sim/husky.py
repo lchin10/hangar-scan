@@ -1,7 +1,8 @@
 """Clearpath Husky A300: true motion along a route, and what its own sensors report about it (truth side).
 
 The robot turns on the spot towards each waypoint, then drives straight to it. Every turn and every straight
-speeds up, cruises and brakes within the limits in config/system.yaml, so drive times are realistic.
+speeds up, cruises and brakes within the limits in config/system.yaml, so drive times are realistic. Near the object
+it slows down to scan speed without stopping.
 """
 import numpy as np
 
@@ -17,9 +18,25 @@ def ramp(distance, top_speed, acceleration, dt):
     return t, covered
 
 
-def drive(start, route, cfg):
-    """start: [x, y, yaw_deg], route: [[x, y], ...] in metres. Returns rows (N, 6) of
+def straight(length, limit_at, acceleration, dt, step_m=0.001):
+    """Like ramp, but the speed limit may change on the way. limit_at: metres along the line (N,) -> m/s (N,)."""
+    metres = np.linspace(0, length, max(3, int(np.ceil(length / step_m)) + 1))
+    squared = limit_at(metres) ** 2
+    squared[[0, -1]] = 0                  # starts and ends at rest
+    gain = 2 * acceleration * metres      # v^2 grows by 2 a s, so every limit also binds the metres before and after it
+    squared = np.minimum.accumulate(squared - gain) + gain
+    squared = np.minimum.accumulate((squared + gain)[::-1])[::-1] - gain
+    speed = np.sqrt(np.maximum(squared, 0))
+    clock = np.append(0, np.cumsum(2 * np.diff(metres) / (speed[1:] + speed[:-1])))
+    t = np.append(np.arange(dt, clock[-1] - 1e-9, dt), clock[-1])
+    return t, np.interp(t, clock, metres)
+
+
+def drive(start, route, cfg, speed_at=None):
+    """start: [x, y, yaw_deg], route: [[x, y], ...] in metres. speed_at: places (N, 2) -> speed limit there (N,),
+    transit speed everywhere if None. Returns rows (N, 6) of
     time s, x m, y m, yaw rad, left wheel angle rad, right wheel angle rad."""
+    speed_at = speed_at or (lambda places: np.full(len(places), cfg["transit_speed_m_s"]))
     # Skid steer: wheels scrub sideways in a turn, so they roll further than the bare geometry says.
     turn_radius = cfg["wheel_separation_m"] * cfg["turn_slip_factor"] / 2
     rows = [np.array([[0, start[0], start[1], np.radians(start[2]), 0, 0]], float)]
@@ -34,7 +51,8 @@ def drive(start, route, cfg):
             angle = angle * np.sign(turn)
             roll = angle * turn_radius / cfg["wheel_radius_m"]
             rows.append(rows[-1][-1] + np.column_stack([t, 0 * t, 0 * t, angle, -roll, roll]))
-        t, metres = ramp(length, cfg["speed_m_s"], cfg["acceleration_m_s2"], cfg["time_step_s"])
+        here = rows[-1][-1, 1:3]
+        t, metres = straight(length, lambda m: speed_at(here + m[:, None] * step / length), cfg["acceleration_m_s2"], cfg["time_step_s"])
         roll = metres / cfg["wheel_radius_m"]
         rows.append(rows[-1][-1] + np.column_stack([t, *(metres[:, None] * step / length).T, 0 * t, roll, roll]))
     return np.vstack(rows)
