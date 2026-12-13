@@ -43,6 +43,10 @@ All runs use the same settings. Coverage is the share of the surface with a poin
 
 The scan time runs from the first laser pulse to the last one. It includes speeding up, braking, turning, a pause of 1 s before each drive, and 5 s for the first plan. It does not include parking the robots before the scan, safety checks by people, or the final merge, which took about 35 s on a laptop.
 
+**Why the scan is short.** The lidars work in parallel, not one after the other. In the 167 s run of the 787, the eight mounted scanners record from the first second while the robots still wait for their first plan, and 90% of the surface is covered after 51 s. The crane bridge drives 33 m at 0.33 m/s, which takes 103 s with speeding up and braking. The two robots drive 87 m and 83 m at the same time, at 1.2 m/s at most.
+
+**What we gave up.** We chose speed, coverage and a low price over millimetre accuracy. Our lidars cost $899 to $2,079 each and have 3 cm of range noise in our simulation. The RMS error is therefore 13 to 30 mm for the objects in the table. A scanner with millimetre accuracy would lower it, but it costs many times as much for one unit.
+
 The robots drive far below their limits, and the crane bridge drives at the slowest catalogue speed. The numbers are in the table below.
 
 | Motion | We use | Machine can do | Reason |
