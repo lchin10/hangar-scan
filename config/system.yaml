@@ -2,13 +2,25 @@
 seed: 0
 
 fixed_scanners:
-  sensor: livox_avia
-  layout: mixed10   # a key of config/layouts.yaml
-  dwell_s: 10
+  sensor: livox_avia   # for layout entries that name no sensor
+  layout: crane_and_walls   # a key of config/layouts.yaml
+  look_s: 4                 # first look of every scanner: enough to find its position and the object
+  piece_s: 2                # then it goes on in pieces, and stops when a piece
+  new_share: 0.1            # adds less than this share of new 10 cm cells of object surface
+  longest_s: 20
   # Survey of each mounted unit (pose prior given to the pipeline), 1 sigma per axis.
   # Position: total station on 3 prisms on the bracket, ~3 mm. Orientation: from prisms only
   # 0.3 m apart, 3 mm / 0.3 m ~ 0.6 deg; with the Avia's built-in IMU for roll/pitch, ~0.3 deg.
   survey_error: {position_m: 0.003, angle_deg: 0.3}
+
+crane:               # the hangar's own bridge crane carries two scanners under its west girder
+  speed_m_s: 0.5            # 30 m/min; catalogues list 20 to 100 m/min for this class
+  acceleration_m_s2: 0.2
+  position_error_m: 0.01    # 1 sigma per axis, our assumption: laser distance sensor plus play of the bridge on its rails
+  reach_x_m: [-37, 38]      # the middle of the bridge can get this far along its rails
+  roof_points_m2_s: 10      # a flat roof counts as scanned where this many points per second land on 1 m2; fewer do not survive the outlier filter
+  point_rate_hz: 100000     # kept while driving: every 2nd point
+  keep_clear_above_m: 18    # the bridge stays parked if the object reaches this high in its way (hook block: 19.5 m)
 
 ground_robots:       # sim/husky.py: 2 x Clearpath Husky A300
   # Limits of the real robot: 2.0 m/s, 2.0 m/s2, 2.0 rad/s, 4.0 rad/s2 (Clearpath's own controller settings,
@@ -22,11 +34,50 @@ ground_robots:       # sim/husky.py: 2 x Clearpath Husky A300
   wheel_separation_m: 0.562   # same controller file
   turn_slip_factor: 1.75      # same file (wheel_separation_multiplier)
   time_step_s: 0.1
-  # Fixed perimeter routes for now; the planner replaces them. The stairs in the north-east corner
-  # (x 35.7..37.2, y 24.5..34.8) are why husky_1 stops at y = 22 and husky_2 starts at x = 33.
+  # Standard battery: 8 h typical use, 3 to 4 h charge (https://clearpathrobotics.com/husky-spec-comparison/).
+  # Derated: 6 h with lidar and radio running, slowest charge. The mounted scanners run on mains power.
+  battery: {runtime_h: 6, charge_h: 4, keep_share: 0.2}   # a robot starts full and must come back with keep_share left
+  lidar:
+    sensor: livox_mid360
+    # Post on the robot's top plate (0.378 m above the floor), then a 3 mm base plate, then the sensor's own
+    # 47 mm. High enough that the robot's body stays below the lowest beam, low enough to pass under an aircraft.
+    height_m: 0.628
+    point_rate_hz: 50000      # the robot keeps every 4th point of the 200,000/s: less data, same route
+  # Errors of the robot's own position sense, 1 sigma. Assumptions on the careful side, not datasheet values:
+  # Clearpath and Livox publish none for this. The gyro is the one inside the Mid-360.
+  start_error: {position_m: 0.03, angle_deg: 0.5}   # robot parked by hand on a marked spot
+  odometry_error:
+    wheel_scale: 0.01         # tyre pressure and wear: 1 m rolled is really 0.99..1.01 m
+    wheel_slip: 0.02          # random part of each step
+    turn_slip_m_rad: 0.01     # wheels scrub sideways when turning on the spot
+    gyro_bias_deg_s: 0.02     # left after zeroing the gyro at standstill; 94 s of driving gives about 2 deg
+    gyro_noise_deg_sqrt_s: 0.005
+    gyro_scale: 0.005
+  # Parking spots [x, y, heading deg]: two opposite corners, under the catwalk, where no object should stand.
+  # North-west and south-east, because the stairs fill the north-east corner (x 35.7..37.2, y 24.5..34.8).
+  # Two walls close by also fix the start position well.
   robots:
-    - {name: husky_1, start: [-37.5, -33.5, 0], route: [[37.5, -33.5], [37.5, 22.0]]}
-    - {name: husky_2, start: [33.0, 33.5, 180], route: [[-37.5, 33.5], [-37.5, -31.0]]}
+    - {name: husky_1, start: [-38.7, 34.7, -45]}
+    - {name: husky_2, start: [38.7, -34.7, 135]}
+
+planner:             # pipeline/floor_map.py and pipeline/explore.py
+  cell_m: 0.25                # floor map resolution
+  band_m: [0.15, 0.95]        # anything between these heights blocks the robot (0.65 m tall + 0.30 m spare)
+  min_hits: 5                 # lidar returns that make a cell blocked; fewer may be random outliers
+  min_hits_m3: 5              # returns that make a cubic metre part of the object; stray returns are filtered out before, at most 1 was left
+  robot_hit_weight: 0.125     # a robot's return counts this much towards min_hits_m3: 40 of them are needed
+  obstacle_margin_m: 0.85     # robot centre to obstacle: 0.60 m half diagonal + 0.25 m spare (worst position error seen: 0.18 m)
+  unknown_margin_m: 0.65      # robot centre to floor nobody has checked yet
+  robot_margin_m: 2.0         # robot centre to the other robot's route
+  look_range_m: 10.0          # a robot trusts its own lidar for free floor up to this distance
+  view_range_m: 10.0          # an object part counts as seen from a side within this distance
+  steepest_view_deg: 50       # highest useful beam (the lidar sees up to 52)
+  plan_time_s: 5.0            # allowance after the fixed scan for localization and the first plan
+  replan_time_s: 1.0          # standstill before each new leg
+  hanging_m: 2                # a part whose lowest point is at least this high needs views from two opposite sides, not four
+  min_gain: 0.005             # stop when no route adds at least this share of the object's views
+  min_gain_per_s: 0.0008      # ... or, after a robot's first drive, at least this share per second of driving
+  max_time_s: 400
 
 localization:        # pipeline/localize.py: orientation-only, prior-regularised point-to-plane ICP onto the hangar map
   icp_stride: 50              # every 50th return feeds ICP; the next offset is held out to judge it
@@ -38,10 +89,25 @@ localization:        # pipeline/localize.py: orientation-only, prior-regularised
     - {tukey_k_m: 0.15, iterations: 10}
   cost_cap_m: 0.2             # map RMS for the keep/reject test caps each distance at this value
 
+robot_localization:  # pipeline/robot_localize.py: the robot's whole path, fitted to odometry and hangar map together
+  knot_s: 1.0                 # one position to solve for per second of driving
+  icp_stride: 20              # every 20th return is matched to the map; the next offset is held out to judge it
+  residual_sigma_m: 0.5       # trust in one match. Far above the 3 cm noise on purpose: thousands of matches
+                              # share the same errors, so they are not thousands of independent measurements
+  passes:                     # coarse to fine, as for the fixed scanners
+    - {tukey_k_m: 1.5, iterations: 15}
+    - {tukey_k_m: 0.5, iterations: 10}
+    - {tukey_k_m: 0.15, iterations: 10}
+  cost_cap_m: 0.2
+
 merge:               # pipeline/merge.py
   map_clearance_m: 0.15       # drop returns closer than max(this, 3 sigma(range)) to the hangar map
-  near_range_m: 3.0           # drop returns closer than this: beams are dense there, so random
-                              # outliers bunch up and pass the neighbour test (seen up to 2.5 m)
+  near_range_m:               # drop returns closer than this to the sensor
+    standing: 3.0             # beams are dense there, so random outliers bunch up and pass the
+                              # neighbour test (seen up to 2.5 m)
+    driving: 1.0              # outliers of a moving robot spread out
   outlier_radius_m: 0.10      # drop returns with fewer than outlier_min_neighbours within this radius
   outlier_min_neighbours: 3
+  cluster_radius_m: 0.5       # after averaging, drop points with fewer than cluster_min_neighbours within this
+  cluster_min_neighbours: 8   # radius: 4 random outliers sometimes meet within 10 cm, but stay alone (about 1 per run)
   voxel_m: 0.03               # output: one averaged point per 3 cm voxel

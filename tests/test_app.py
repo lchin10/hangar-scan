@@ -9,8 +9,10 @@ import pytest
 import trimesh
 from gradio_client import Client, handle_file
 
+import app
 from app import demo
 from cloud_io import read_ply
+from run import run
 
 
 @pytest.fixture(scope="module")
@@ -42,12 +44,16 @@ def test_upload_returns_cloud_of_the_object_only(client, tmp_path):
     assert "Surface covered" in text
     assert len(points) > 1000
     assert np.linalg.norm(points - centre, axis=1).max() < 1.5   # no hangar points, no stray outliers
-    assert json.load(open(log, encoding="utf-8"))["object_found"] is True
-    assert len(units["data"]) == 10
+    run_log = json.load(open(log, encoding="utf-8"))
+    assert run_log["object_found"] is True and run_log["collisions"] == []
+    recorded = {u["name"]: u["recorded_s"] for u in run_log["units"]}
+    assert min(recorded.values()) == 4 and max(recorded.values()) < 20   # scanners that see nothing (more) stop
+    assert all(0 < r["battery_used"] < 0.01 and r["recharge_min"] > 0 for r in run_log["robots"])
+    assert len(units["data"]) == 10   # 6 wall scanners, 2 crane scanners, 2 robots
     shown, when, robots = replay_data(replay)
     assert 1000 < len(shown) <= 200_000
     assert np.linalg.norm(shown - centre, axis=1).max() < 1.5
-    assert when.min() >= 0 and 1 < when.max() <= 10 and (np.diff(when) >= 0).all()   # 10 s scan; the viewer relies on scan order
+    assert when.min() >= 0 and when.max() > 10 and (np.diff(when) >= 0).all()   # robots still scan after the first look; the viewer relies on scan order
     assert [r["name"] for r in robots] == ["husky_1", "husky_2"] and all(r["track"] and len(r["plan"]) > 1 for r in robots)
 
 
@@ -78,3 +84,16 @@ def test_other_file_types_are_rejected(client, tmp_path):
     other.write_text("hello")
     with pytest.raises(Exception, match="(?i)invalid file type|stl"):
         client.predict(handle_file(str(other)), api_name="/mission")
+
+
+def test_example_button_shows_the_saved_run(client, tmp_path, monkeypatch):
+    part = trimesh.creation.box((1, 1, 1))
+    part.apply_translation((12, -9, 0.5))
+    part.export(tmp_path / "part.stl")
+    summary = run(tmp_path / "part.stl", tmp_path / "example")
+    monkeypatch.setattr(app, "EXAMPLE", tmp_path / "example")
+    text, ply, log, units, replay = client.predict(api_name="/example")
+    assert "Saved run" in text and f"{summary['score']['coverage'][0.1] * 100:.1f}%" in text
+    assert len(read_ply(ply)) == summary["output_points"] > 0
+    assert json.load(open(log, encoding="utf-8"))["output_points"] == summary["output_points"]
+    assert len(units["data"]) == 10 and len(replay_data(replay)[0]) > 0

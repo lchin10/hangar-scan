@@ -1,11 +1,14 @@
 out/
+example/
 test-logs/
+test-objects/
 __pycache__/
 .venv/
 .pytest_cache/
 docs/
 CLAUDE.md
 kickoff_prompt.md
+REPO_GUIDE.md
 .claude/
 .env
 .env.*

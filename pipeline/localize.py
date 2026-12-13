@@ -29,19 +29,29 @@ import numpy as np
 import open3d as o3d
 from scipy.spatial.transform import Rotation
 
+from hangar import PARKED, faces, scene_of, to_parked
+
 
 class HangarMap:
-    """The hangar STL as the pipeline knows it: exact distance and closest point on the mesh."""
+    """The hangar STL as the pipeline knows it: exact distance and closest point on the mesh.
+    The crane bridge is no landmark, because it moves. Its place is known from `timetable` (rows of time s, x m; on the
+    real crane the laser distance sensor gives it), so its returns are not mistaken for the object.
+    inside_only: leave out the outside skin. Needed when a start pose can be off by more than 0.25 m, or points
+    near a wall may match its outside face and settle half a metre off."""
 
-    def __init__(self, path):
-        self.scene = o3d.t.geometry.RaycastingScene()
-        self.scene.add_triangles(o3d.t.io.read_triangle_mesh(str(path)))
+    def __init__(self, path, inside_only=False):
+        fixed, bridge = faces(path, inside_only)
+        self.fixed, self.bridge, self.timetable = scene_of(fixed), scene_of(bridge), PARKED
 
-    def distance(self, points):
-        return self.scene.compute_distance(o3d.core.Tensor(np.asarray(points, np.float32))).numpy()
+    def distance(self, points, seconds=None):
+        """Distance to the hangar. seconds: when each point was measured; given, the bridge counts too."""
+        gap = self.fixed.compute_distance(o3d.core.Tensor(np.asarray(points, np.float32))).numpy()
+        if seconds is None or len(points) == 0:
+            return gap
+        return np.minimum(gap, self.bridge.compute_distance(o3d.core.Tensor(to_parked(points, seconds, self.timetable))).numpy())
 
     def closest(self, points):
-        ans = self.scene.compute_closest_points(o3d.core.Tensor(np.asarray(points, np.float32)))
+        ans = self.fixed.compute_closest_points(o3d.core.Tensor(np.asarray(points, np.float32)))
         return ans["points"].numpy().astype(np.float64), ans["primitive_normals"].numpy().astype(np.float64)
 
 

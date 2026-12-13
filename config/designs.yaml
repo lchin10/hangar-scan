@@ -1,0 +1,65 @@
+# Design study: the runners-up of the design in config/layouts.yaml, compared by eval/compare_designs.py. Not used by a
+# normal run. All have the two Huskies, and two Mid-360s on the moving crane; only the wall scanners differ.
+# Earlier rounds (other scanners, one robot, crane without walls): results in DECISIONS.md.
+#
+# Prices in USD, found 2026-12-12. Estimates from public pages, not quotes.
+
+sensors:   # same fields as config/sensors.yaml
+  livox_avia2:
+    product: Livox Avia 2
+    datasheet: https://www.livoxtech.com/avia-2/specs
+    fov_deg: {horizontal: 80, vertical: 80}   # normal mode
+    range_m: {min: 5.0, max: 400.0}  # 400 m at 5% reflectivity
+    point_rate_hz: 350000
+    noise: {range_m: 0.06, range_ref_m: 400.0, angle_deg: 0.02, outlier_fraction: 0.003}   # 4 cm up to 400 m, derated x1.5
+prices:
+  livox_avia: 2079       # roboticscenter.ai via web search; launch price was 1,599 (livoxtech.com/news/12)
+  livox_avia2: 3993      # sonnyrobotics.com
+  livox_mid360: 899      # aifitlab.com via web search
+  husky_a300: 30000      # robotomated.com, no official price; 27,000 EUR incl. VAT at generationrobots.com
+  bracket: 150           # our estimate, one per mounted scanner
+  crane_position: 4064   # SICK DL100 laser distance sensor on the runway, price from GMR's sample BOM
+  crane_inspection: 4000 # inspection after the change to the crane, price from GMR's sample BOM
+
+layouts:
+  walls_avia4:
+    - {name: crane_n, sensor: livox_mid360, crane: [-12, 20], upside_down: true}
+    - {name: crane_s, sensor: livox_mid360, crane: [-12, -20], upside_down: true}
+    - {name: wall_n1, sensor: livox_avia, wall: N, at: 13.3, deck: 6, aim: [13.3, 0, 2]}
+    - {name: wall_n2, sensor: livox_avia, wall: N, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
+    - {name: wall_s1, sensor: livox_avia, wall: S, at: 13.3, deck: 6, aim: [13.3, 0, 2]}
+    - {name: wall_s2, sensor: livox_avia, wall: S, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
+
+  walls_avia2_4:
+    - {name: crane_n, sensor: livox_mid360, crane: [-12, 20], upside_down: true}
+    - {name: crane_s, sensor: livox_mid360, crane: [-12, -20], upside_down: true}
+    - {name: wall_n1, sensor: livox_avia2, wall: N, at: 13.3, deck: 6, aim: [13.3, 0, 2]}
+    - {name: wall_n2, sensor: livox_avia2, wall: N, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
+    - {name: wall_s1, sensor: livox_avia2, wall: S, at: 13.3, deck: 6, aim: [13.3, 0, 2]}
+    - {name: wall_s2, sensor: livox_avia2, wall: S, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
+
+  walls_avia6:
+    - {name: crane_n, sensor: livox_mid360, crane: [-12, 20], upside_down: true}
+    - {name: crane_s, sensor: livox_mid360, crane: [-12, -20], upside_down: true}
+    - {name: wall_n1, sensor: livox_avia, wall: N, at: 13.3, deck: 6, aim: [13.3, 0, 2]}
+    - {name: wall_n2, sensor: livox_avia, wall: N, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
+    - {name: wall_s1, sensor: livox_avia, wall: S, at: 13.3, deck: 6, aim: [13.3, 0, 2]}
+    - {name: wall_s2, sensor: livox_avia, wall: S, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
+    - {name: wall_e, sensor: livox_avia, wall: E, at: 0, deck: 6, aim: [0, 0, 3]}
+    - {name: wall_w, sensor: livox_avia, wall: W, at: 0, deck: 6, aim: [0, 0, 3]}
+
+  walls_mid4:
+    - {name: crane_n, sensor: livox_mid360, crane: [-12, 20], upside_down: true}
+    - {name: crane_s, sensor: livox_mid360, crane: [-12, -20], upside_down: true}
+    - {name: wall_n1, sensor: livox_mid360, wall: N, at: 13.3, deck: 6, upside_down: true}
+    - {name: wall_n2, sensor: livox_mid360, wall: N, at: -13.3, deck: 6, upside_down: true}
+    - {name: wall_s1, sensor: livox_mid360, wall: S, at: 13.3, deck: 6, upside_down: true}
+    - {name: wall_s2, sensor: livox_mid360, wall: S, at: -13.3, deck: 6, upside_down: true}
+
+  walls_corners4:
+    - {name: crane_n, sensor: livox_mid360, crane: [-12, 20], upside_down: true}
+    - {name: crane_s, sensor: livox_mid360, crane: [-12, -20], upside_down: true}
+    - {name: wall_ne, sensor: livox_avia, wall: NE, deck: 6, aim: [0, 0, 3]}
+    - {name: wall_nw, sensor: livox_avia, wall: NW, deck: 6, aim: [0, 0, 3]}
+    - {name: wall_sw, sensor: livox_avia, wall: SW, deck: 6, aim: [0, 0, 3]}
+    - {name: wall_se, sensor: livox_avia, wall: SE, deck: 6, aim: [0, 0, 3]}

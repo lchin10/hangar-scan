@@ -1,10 +1,9 @@
 """Avia simulator: noise grows with range, outliers, FOV and blind zone match config/sensors.yaml."""
 import numpy as np
-import open3d as o3d
 import pytest
 
 from run import load_config
-from sim.avia import build_scene, look_at, mount_position, scan
+from sim.avia import World, look_at, mount_position, load_mesh, scan
 
 SPEC = load_config()[0]["livox_avia"]
 
@@ -12,12 +11,7 @@ SPEC = load_config()[0]["livox_avia"]
 def wall_scene(x):
     """One huge square wall at distance x on the +x axis."""
     v = np.array([[x, -1e3, -1e3], [x, 1e3, -1e3], [x, 1e3, 1e3], [x, -1e3, 1e3]], np.float32)
-    mesh = o3d.t.geometry.TriangleMesh()
-    mesh.vertex.positions = o3d.core.Tensor(v)
-    mesh.triangle.indices = o3d.core.Tensor(np.array([[0, 1, 2], [0, 2, 3]], np.int32))
-    scene = o3d.t.geometry.RaycastingScene()
-    scene.add_triangles(mesh)
-    return scene
+    return World(fixed=v[[[0, 1, 2], [0, 2, 3]]], bridge=np.empty((0, 3, 3)))
 
 
 def run_wall(x, n=200_000):
@@ -75,4 +69,4 @@ def test_bad_mesh_file_gives_clear_error(tmp_path, content):
     if content is not None:
         path.write_bytes(content)
     with pytest.raises(ValueError, match="no triangles"):
-        build_scene(path)
+        load_mesh(path)

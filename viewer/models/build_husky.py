@@ -54,8 +54,8 @@ def place(triangles, offset=(0, 0, 0), half_turn=False):
     return triangles * ([-1, -1, 1] if half_turn else [1, 1, 1]) + np.asarray(offset)
 
 
-def pack(triangles, colour):
-    steps = np.round(triangles / STEP_M).astype("<i2")
+def pack(triangles, colour, step=STEP_M):
+    steps = np.round(triangles / step).astype("<i2")
     return {"colour": [round(float(c), 3) for c in colour], "triangles": base64.b64encode(steps.tobytes()).decode()}
 
 

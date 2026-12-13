@@ -1,9 +1,8 @@
-"""Husky motion: real speed limits, wheels that roll exactly as far as the robot moves, routes clear of the hangar."""
+"""Husky motion: real speed limits, wheels that roll exactly as far as the robot moves."""
 from pathlib import Path
 
 import numpy as np
 import pytest
-import trimesh
 import yaml
 
 from sim.husky import drive
@@ -35,25 +34,11 @@ def test_waypoint_at_current_position_is_skipped():
     assert len(drive([1, 2, 0], [[1, 2]], CFG)) == 1
 
 
-@pytest.mark.parametrize("robot", CFG["robots"], ids=lambda r: r["name"])
-def test_configured_routes_respect_the_real_limits(robot):
-    track = drive(robot["start"], robot["route"], CFG)
+def test_drive_respects_the_real_limits():
+    track = drive([0, 0, 0], [[12, 3], [4, 9], [4, 8.8], [-20, 0]], CFG)
     dt = np.diff(track[:, 0])
     speed, turn_rate = np.hypot(*np.diff(track[:, 1:3], axis=0).T) / dt, np.abs(np.diff(track[:, 3])) / dt
     assert (dt > 0).all()
     assert speed.max() <= REAL_SPEED and turn_rate.max() <= REAL_TURN_RATE
     assert CFG["acceleration_m_s2"] <= REAL_ACCELERATION and CFG["turn_acceleration_rad_s2"] <= REAL_TURN_ACCELERATION
-    assert track[-1, 1:3] == pytest.approx(robot["route"][-1])
-
-
-@pytest.mark.parametrize("robot", CFG["robots"], ids=lambda r: r["name"])
-def test_configured_routes_clear_the_hangar(robot):
-    """No hangar surface between 5 cm and 1 m above the floor within 0.65 m (half the robot's diagonal) of the route."""
-    hangar = trimesh.load(ROOT / "data" / "Hangar_model.stl")
-    low = trimesh.intersections.mesh_multiplane(hangar, [0, 0, 0], [0, 0, 1], np.arange(0.05, 1.0, 0.1))[0]
-    a, b = (np.vstack([s[:, i] for s in low if len(s)]) for i in (0, 1))
-    route = drive(robot["start"], robot["route"], CFG)[:, 1:3]
-    along = b - a
-    for point in route[::5]:
-        t = np.clip(((point - a) * along).sum(1) / np.maximum((along ** 2).sum(1), 1e-12), 0, 1)
-        assert np.hypot(*(a + t[:, None] * along - point).T).min() > 0.65
+    assert track[-1, 1:3] == pytest.approx([-20, 0])

@@ -1,14 +1,28 @@
-# Fixed-scanner layouts. config/system.yaml picks the one every run uses (Rule 10: one config).
-# Compare layouts:  python -m eval.compare_layouts mixed10 high10 high8
+# Scanner layouts. config/system.yaml picks the one every run uses (Rule 10: one config).
+# Compare designs, also the ones in config/designs.yaml:  python -m eval.compare_designs
 #
-# Each unit sits on a catwalk guardrail clamp (sim/avia.py mount_position):
+# Each unit sits on a catwalk guardrail clamp or under the crane's girder (sim/avia.py mount_position):
 #   wall: N | S | E | W (along the wall) or NE | NW | SE | SW (corner)
 #   at:   position along the wall in metres (x for N/S, y for E/W); |x| <= 38.2, |y| <= 34.2. Not for corners.
 #   deck: 6 or 12 (sensor ends up at deck + 1.35 m)
 #   aim:  world point [x, y, z] the sensor's centre line looks at (roll 0)
+#   crane: [x of the parked bridge, y]. The scanner records there, then goes on recording while the bridge drives
+#   upside_down: the Mid-360 sees 52 deg up and 7 deg down, so it hangs head down. No aim: it sees all round
 # Frame: x+ = east, y+ = north, z up, origin at floor centre.
 
-mixed10:   # Lukas's choice: alternate 12 m / 6 m heights around the perimeter
+crane_and_walls:   # chosen by Lukas on 2026-12-12: 99% of the 787 in both directions in about 2 minutes (DECISIONS.md)
+  # Two Mid-360s on the crane see every top surface, also while the bridge drives
+  - {name: crane_n, sensor: livox_mid360, crane: [-12, 20], upside_down: true}
+  - {name: crane_s, sensor: livox_mid360, crane: [-12, -20], upside_down: true}
+  # Walls: the sides of the object, from the 6 m deck
+  - {name: wall_n1, sensor: livox_mid360, wall: N, at: 13.3, deck: 6, upside_down: true}
+  - {name: wall_n2, sensor: livox_mid360, wall: N, at: -13.3, deck: 6, upside_down: true}
+  - {name: wall_s1, sensor: livox_mid360, wall: S, at: 13.3, deck: 6, upside_down: true}
+  - {name: wall_s2, sensor: livox_mid360, wall: S, at: -13.3, deck: 6, upside_down: true}
+  - {name: wall_e, sensor: livox_avia, wall: E, at: 0, deck: 6, aim: [0, 0, 3]}
+  - {name: wall_w, sensor: livox_avia, wall: W, at: 0, deck: 6, aim: [0, 0, 3]}
+
+mixed10:   # the first design: alternate 12 m / 6 m heights around the perimeter
   - {name: avia_ne_12, wall: NE, deck: 12, aim: [0, 0, 3]}
   - {name: avia_n1_6,  wall: N, at:  13.3, deck: 6, aim: [13.3, 0, 2]}
   - {name: avia_n2_6,  wall: N, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
@@ -17,27 +31,5 @@ mixed10:   # Lukas's choice: alternate 12 m / 6 m heights around the perimeter
   - {name: avia_sw_12, wall: SW, deck: 12, aim: [0, 0, 3]}
   - {name: avia_s2_6,  wall: S, at: -13.3, deck: 6, aim: [-13.3, 0, 2]}
   - {name: avia_s1_6,  wall: S, at:  13.3, deck: 6, aim: [13.3, 0, 2]}
-  - {name: avia_se_12, wall: SE, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_e_12,  wall: E, at: 0, deck: 12, aim: [0, 0, 3]}
-
-high10:    # same spots as mixed10, all on the 12 m deck
-  - {name: avia_ne_12, wall: NE, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_n1_12, wall: N, at:  13.3, deck: 12, aim: [13.3, 0, 2]}
-  - {name: avia_n2_12, wall: N, at: -13.3, deck: 12, aim: [-13.3, 0, 2]}
-  - {name: avia_nw_12, wall: NW, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_w_12,  wall: W, at: 0, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_sw_12, wall: SW, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_s2_12, wall: S, at: -13.3, deck: 12, aim: [-13.3, 0, 2]}
-  - {name: avia_s1_12, wall: S, at:  13.3, deck: 12, aim: [13.3, 0, 2]}
-  - {name: avia_se_12, wall: SE, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_e_12,  wall: E, at: 0, deck: 12, aim: [0, 0, 3]}
-
-high8:     # 4 corners + 4 wall centres, all 12 m, all aimed at the centre
-  - {name: avia_ne_12, wall: NE, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_n_12,  wall: N, at: 0, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_nw_12, wall: NW, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_w_12,  wall: W, at: 0, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_sw_12, wall: SW, deck: 12, aim: [0, 0, 3]}
-  - {name: avia_s_12,  wall: S, at: 0, deck: 12, aim: [0, 0, 3]}
   - {name: avia_se_12, wall: SE, deck: 12, aim: [0, 0, 3]}
   - {name: avia_e_12,  wall: E, at: 0, deck: 12, aim: [0, 0, 3]}

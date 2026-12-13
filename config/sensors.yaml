@@ -1,5 +1,5 @@
 # Perception sensor specs (Rule 02 deliverable). Simulated values are derated from the datasheet.
-livox_avia:
+livox_avia:       # one in the middle of each end wall
   product: Livox Avia
   datasheet: https://www.livoxtech.com/avia/specs
   fov_deg: {horizontal: 70.4, vertical: 77.2}   # non-repetitive pattern; simulated as uniform inside the FOV ellipse
@@ -24,3 +24,22 @@ livox_avia:
   imu: BMI088 (built in)
   power_w: 8
   weight_kg: 0.498
+
+livox_mid360:     # two on the crane, four on the long walls, one on each ground robot
+  product: Livox Mid-360
+  datasheet: https://www.livoxtech.com/mid-360/specs
+  manual: https://terra-1-g.djicdn.com/851d20f7b9f64838a34cd02351370894/Livox/Livox_Mid-360_User_Manual_EN.pdf
+  fov_deg: {horizontal: 360, lowest: -7, highest: 52}   # elevation limits; simulated as uniform in both angles
+  range_m:
+    min: 0.2      # datasheet: 0.1 m, but 0.1..0.2 m is "for reference only"
+    max: 35.0     # 10% reflectivity: 40 m at the lower edge of the view, about 36 m at the upper edge (manual p. 8)
+  point_rate_hz: 200000   # first return
+  noise:          # 1 sigma, same model as the Avia above
+    range_m: 0.03       # datasheet: <= 0.02 @ 10 m, 80% target, 25 C; derated x1.5
+    range_ref_m: 10.0   # grows linearly beyond this: 6 cm at 20 m, 10.5 cm at 35 m
+    angle_deg: 0.15     # datasheet "< 0.15"; upper bound used as sigma, per axis
+    outlier_fraction: 0.003   # same allowance as the Avia
+  origin_above_base_m: 0.047  # where the point cloud's zero sits in the housing (manual p. 9)
+  imu: ICM40609 (built in)
+  power_w: 6.5
+  weight_kg: 0.265

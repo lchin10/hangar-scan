@@ -1,4 +1,4 @@
-"""Clearpath Husky A300: true motion along a route (truth side).
+"""Clearpath Husky A300: true motion along a route, and what its own sensors report about it (truth side).
 
 The robot turns on the spot towards each waypoint, then drives straight to it. Every turn and every straight
 speeds up, cruises and brakes within the limits in config/system.yaml, so drive times are realistic.
@@ -38,3 +38,22 @@ def drive(start, route, cfg):
         roll = metres / cfg["wheel_radius_m"]
         rows.append(rows[-1][-1] + np.column_stack([t, *(metres[:, None] * step / length).T, 0 * t, roll, roll]))
     return np.vstack(rows)
+
+
+def drive_errors(error, rng):
+    """The errors that stay the same for a whole mission: (wheel scale, gyro scale, gyro bias rad/s)."""
+    wheel, gyro = 1 + rng.normal(0, [error["wheel_scale"], error["gyro_scale"]])
+    return wheel, gyro, np.radians(rng.normal(0, error["gyro_bias_deg_s"]))
+
+
+def odometry(track, error, fixed, rng):
+    """What the robot measures about its own motion, with realistic errors (`odometry_error` in config/system.yaml,
+    fixed: from drive_errors).
+    Returns rows (N, 3): time s, metres rolled forward since the last row (wheels), radians turned since the last row
+    (gyro). Small errors add up, so a path built from these rows drifts away from the true one."""
+    dt, turn = np.diff(track[:, 0]), np.diff(track[:, 3])
+    forward = np.hypot(np.diff(track[:, 1]), np.diff(track[:, 2]))
+    wheel_scale, gyro_scale, bias = fixed
+    slip = rng.normal(0, 1, len(dt)) * (error["wheel_slip"] * forward + error["turn_slip_m_rad"] * np.abs(turn))
+    wander = rng.normal(0, 1, len(dt)) * np.radians(error["gyro_noise_deg_sqrt_s"]) * np.sqrt(dt)
+    return np.vstack([[0, 0, 0], np.column_stack([track[1:, 0], forward * wheel_scale + slip, turn * gyro_scale + bias * dt + wander])])

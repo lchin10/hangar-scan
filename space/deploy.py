@@ -1,5 +1,6 @@
 """Upload the app to a Hugging Face Space. Log in first with: hf auth login
 
+python run.py --out example   (the finished 787 scan behind the example button)
 python space/deploy.py   (run again after every change; the Space rebuilds itself)
 
 GitHub Actions also runs this after every push to main. A new Space starts private: change that in its Settings.
@@ -9,9 +10,10 @@ from pathlib import Path
 from huggingface_hub import CommitOperationAdd, HfApi
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_FILES = ["app.py", "run.py", "replay.py", "cloud_io.py", "requirements.txt", "config/*.yaml", "eval/*.py", "pipeline/*.py",
-             "sim/*.py", "viewer/*.html", "viewer/models/husky_a300.*", "data/Hangar_model.stl", "data/b787_10.stl"]
+APP_FILES = ["app.py", "run.py", "replay.py", "hangar.py", "cloud_io.py", "requirements.txt", "config/*.yaml", "eval/*.py", "pipeline/*.py",
+             "sim/*.py", "viewer/*.html", "viewer/models/husky_a300.*", "viewer/models/livox_*.json", "data/Hangar_model.stl", "data/b787_10.stl", "example/*"]
 
+assert (ROOT / "example" / "run_log.json").exists(), "no example run yet: python run.py --out example"
 api = HfApi()
 repo = f"{api.whoami()['name']}/hangar-scan"
 api.create_repo(repo, repo_type="space", space_sdk="gradio", private=True, exist_ok=True)   # never changes an existing Space
