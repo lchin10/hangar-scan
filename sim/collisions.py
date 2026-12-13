@@ -82,6 +82,15 @@ def check(tracks, lidar_height, hangar_path, object_path):
     return sorted(collisions, key=lambda c: c["time_s"]), closest
 
 
+def zone_is_free(spot, radius, height, object_path):
+    """True if no part of the object is inside the keep-out zone around a parking spot [x, y]: a circle on the floor, up to `height`."""
+    steps = np.arange(-radius, radius + 0.05, 0.1)
+    grid = np.stack(np.meshgrid(steps, steps, np.arange(0.05, height, 0.1)), axis=-1).reshape(-1, 3)
+    grid = grid[np.hypot(grid[:, 0], grid[:, 1]) <= radius] + [spot[0], spot[1], 0]
+    gap = scene_of(trimesh.load(object_path).triangles).compute_distance(o3d.core.Tensor(grid.astype(np.float32))).numpy()
+    return bool(gap.min() > 0.09)   # half the diagonal of a 0.1 m grid cube
+
+
 def check_bridge(timetable, hangar_path, object_path):
     """The moving crane against the object. Same results as `check`, with the bridge in the place of the robot.
     The scanners under the girders hang higher than the hook, so the bridge's own shape is enough."""

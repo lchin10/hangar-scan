@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 import trimesh
 
-from run import HANGAR, load_config
-from sim.collisions import check
+from run import HANGAR, load_config, run
+from sim.collisions import check, zone_is_free
 from sim.husky import drive
 
 GROUND = load_config()[1]["ground_robots"]
@@ -59,3 +59,17 @@ def test_parked_on_a_spot_touches_nothing(tmp_path):
     part = box(tmp_path / "part.stl", (1, 1, 1), (20, 20, 0.5))
     parked = {r["name"]: np.array([[0, *r["start"][:2], np.radians(r["start"][2]), 0, 0]], float) for r in GROUND["robots"]}
     assert check(parked, LIDAR, HANGAR, part)[0] == []
+
+
+def test_parking_zone_is_free_only_without_an_object_in_it(tmp_path):
+    inside, beside = box(tmp_path / "in.stl", (1, 1, 1), (1.2, 0, 0.5)), box(tmp_path / "out.stl", (1, 1, 1), (1.6, 0, 0.5))
+    plate, above = box(tmp_path / "plate.stl", (3, 3, 0.02), (0, 0, 0.01)), box(tmp_path / "wing.stl", (3, 3, 0.2), (0, 0, 3))
+    assert [zone_is_free((0, 0), 0.85, 0.95, o) for o in (inside, beside, plate, above)] == [False, True, False, True]
+
+
+def test_robot_whose_spot_is_taken_stays_out_and_the_log_says_so(tmp_path):
+    x, y, _ = GROUND["robots"][0]["start"]
+    summary = run(box(tmp_path / "box.stl", (1.5, 1.5, 1), (x, y, 0.5)), tmp_path / "out")
+    assert summary["robots_not_used"] == ["husky_1"] and [r["name"] for r in summary["robots"]] == ["husky_2"]
+    assert summary["collisions"] == [] and summary["output_points"] > 0
+    assert "husky 1" in (tmp_path / "out" / "replay.html").read_text(encoding="utf-8").split('"absent":')[1][:20]

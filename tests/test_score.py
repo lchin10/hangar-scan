@@ -33,3 +33,13 @@ def test_coverage_grows_with_the_points_seen_so_far(tmp_path):
 def test_coverage_stays_zero_without_points(tmp_path):
     trimesh.creation.box((1, 1, 1)).export(tmp_path / "box.stl")
     assert coverage_over_time(np.empty((0, 3)), np.empty(0), tmp_path / "box.stl", 2.5)[-1] == [2.5, 0, 0]
+
+
+def test_most_visible_of_a_closed_box_is_all_but_its_hidden_underside(tmp_path):
+    """A 2 m box on the floor: five of six faces, plus the rim of the underside within 100 mm of a side: 1 - 1.8^2 / 24 = 86.5%."""
+    from eval.visible import most_visible
+    path = tmp_path / "box.stl"
+    trimesh.creation.box((2, 2, 2), trimesh.transformations.translation_matrix((0, 0, 1))).export(path)
+    seen, above_cut = most_visible(path, 0.628, 0.09, n_samples=5000, directions=300)
+    assert seen == pytest.approx(0.865, abs=0.015)
+    assert 5 / 6 - 0.02 < above_cut < seen

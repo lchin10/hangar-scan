@@ -16,7 +16,7 @@ prices:
   livox_avia: 2079       # roboticscenter.ai via web search; launch price was 1,599 (livoxtech.com/news/12)
   livox_avia2: 3993      # sonnyrobotics.com
   livox_mid360: 899      # aifitlab.com via web search
-  husky_a300: 30000      # robotomated.com, no official price; 27,000 EUR incl. VAT at generationrobots.com
+  husky_a300: 25036      # generationrobots.com, EUR 22,500 without VAT
   bracket: 150           # our estimate, one per mounted scanner
   crane_position: 4064   # SICK DL100 laser distance sensor on the runway, price from GMR's sample BOM
   crane_inspection: 4000 # inspection after the change to the crane, price from GMR's sample BOM

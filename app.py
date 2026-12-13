@@ -82,7 +82,9 @@ def tiles(summary):
              ("Typical error", mm(score["rms_mm"]), "RMS distance to the surface"),
              ("Collisions", f"{len(summary['collisions'])}", "with object, hangar or robots"),
              ("Points", f"{summary['output_points']:,}", "in one point cloud")]
-    return "<dl class='tiles'>" + "".join(
+    absent = [name.replace("_", " ") for name in summary.get("robots_not_used", [])]
+    note = f"<p>Not used: {', '.join(absent)}. The object stands in the keep-out zone around the parking spot.</p>" if absent else ""
+    return note + "<dl class='tiles'>" + "".join(
         f"<div><dt>{name}</dt><dd class='value'>{value}</dd><dd class='note'>{note}</dd></div>"
         for name, value, note in cells) + "</dl>"
 
@@ -188,7 +190,7 @@ with gr.Blocks(title="Hangar scan", theme=theme, css=CSS) as demo:
         with gr.Row():
             sample = gr.Button("Use the sample Boeing 787")
             start = gr.Button("Start scan", variant="primary")
-        gr.HTML("<p>A large aircraft takes about four minutes, a small part one to two. No settings needed.</p>", padding=False)
+        gr.HTML("<p>A large aircraft takes about six minutes, a small part one to two. No settings needed.</p>", padding=False)
         example = gr.Button("See a finished Boeing 787 scan", visible=(EXAMPLE / "run_log.json").exists())
     with gr.Column(visible=False) as scan_part:
         link = gr.Textbox(label="Your private link", interactive=False, show_copy_button=True,

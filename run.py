@@ -21,11 +21,11 @@ from pipeline.crane import bridge_target
 from pipeline.explore import Crew
 from pipeline.floor_map import FloorMap
 from pipeline.localize import HangarMap, refine_pose, transform
-from pipeline.merge import has_neighbours, near_limit, merge, object_returns, place_moving
+from pipeline.merge import has_neighbours, near_limit, merge, object_returns, place_moving, range_sigma
 from pipeline.robot_localize import dead_reckon, refine_path
 from replay import write_replay
 from sim.avia import build_world, check_object, mount_pose, scan, scan_ride
-from sim.collisions import check, check_bridge
+from sim.collisions import check, check_bridge, zone_is_free
 from sim.husky import ramp
 from sim.robot import Robot
 
@@ -83,7 +83,8 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
     ground = system["ground_robots"]
     lidar = ground["lidar"]
     count = len(units) + len(ground["robots"])
-    assert count <= MAX_PERCEPTION_SENSORS, f"{count} sensors > Rule 04 limit"
+    sensor_count = count + any("crane" in unit for unit in units)          # the crane's own position sensor
+    assert sensor_count <= MAX_PERCEPTION_SENSORS, f"{sensor_count} sensors > Rule 04 limit"
     rng = np.random.default_rng(system["seed"])
     t0 = time.perf_counter()
 
@@ -113,7 +114,8 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
         world_points = transform(local, stand["estimate"]).astype(np.float32)
         keep = keep_object(world_points, np.linalg.norm(local, axis=1), spec, began)
         found = world_points[keep]
-        parts.append((found, began + np.flatnonzero(keep) / max(len(local), 1) * seconds))
+        sigma = range_sigma(spec, np.linalg.norm(local[keep], axis=1))
+        parts.append((found, began + np.flatnonzero(keep) / max(len(local), 1) * seconds, sigma))
         stand["returns"] += len(local)
         cells = set(map(tuple, np.unique(np.floor(solid(found) / 0.1).astype(int), axis=0)))
         new = len(cells - stand["cells"]) / max(len(cells | stand["cells"]), 1)
@@ -167,7 +169,7 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
             world_points = transform(local, estimate).astype(np.float32)
             world_points[:, 0] += np.interp(seconds, *timetable.T) - BRIDGE_X
             keep = keep_object(world_points, np.linalg.norm(local, axis=1), spec, seconds)
-            parts.append((world_points[keep], seconds[keep]))
+            parts.append((world_points[keep], seconds[keep], range_sigma(spec, np.linalg.norm(local[keep], axis=1))))
             later.append((ended, solid(world_points[keep]), world_points))
             scans.append((unit, spec, began, ended - began))
 
@@ -175,7 +177,12 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
     progress(done, "Robots: plan routes, drive and scan")
     inside = HangarMap(HANGAR, inside_only=True)
     lidar_spec, parked = sensors[lidar["sensor"]], ground["start_error"]
-    crew_robots = [Robot(r["name"], r["start"], world, ground, lidar_spec, rng) for r in ground["robots"]]
+    # A robot cannot stand where the object stands: it stays out of this scan, and the others work without it
+    planner = system["planner"]
+    absent = [r["name"] for r in ground["robots"] if not zone_is_free(r["start"], planner["obstacle_margin_m"], planner["band_m"][1], object_path)]
+    for name in absent:
+        print(f"{name} NOT USED: the object is inside the keep-out zone around its parking spot")
+    crew_robots = [Robot(r["name"], r["start"], world, ground, lidar_spec, rng) for r in ground["robots"] if r["name"] not in absent]
     starts = [r.track[0, 1:4] + rng.normal(0, [parked["position_m"], parked["position_m"], np.radians(parked["angle_deg"])])
               for r in crew_robots]
     crew = Crew(crew_robots, starts, floor, hangar, inside, ground, lidar_spec, system)
@@ -197,7 +204,7 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
         world_points = place_moving(local, seconds, path, lidar["height_m"])
         keep = object_returns(hangar, world_points, seconds, np.linalg.norm(local, axis=1), lidar_spec,
                               near_limit(path, seconds, system["merge"]), system["merge"])
-        parts.append((world_points[keep], seconds[keep]))
+        parts.append((world_points[keep], seconds[keep], range_sigma(lidar_spec, np.linalg.norm(local[keep], axis=1))))
         (pos_b, ang_b), (pos_a, ang_a) = path_error(dead_reckon(start, rolled), robot.track), path_error(path, robot.track)
         used = float(robot.track[-1, 0]) / 3600 / ground["battery"]["runtime_h"]
         robot_log.append({"name": robot.name, "returns": len(local), "drive_s": float(robot.track[-1, 0]),
@@ -208,7 +215,7 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
     print("Battery (Rule 03): " + ", ".join(f"{r['name']} used {r['battery_used'] * 100:.1f}%, recharge {r['recharge_min']:.1f} min" for r in robot_log))
     scan_time = max(*(start + seconds for _, _, start, seconds in scans), *(float(r["track"][-1, 0]) for r in robots))
     progress(done, "Checking for collisions")
-    collisions, closest = check({r.name: r.track for r in crew_robots}, lidar["height_m"], HANGAR, object_path)
+    collisions, closest = check({r.name: r.track for r in crew_robots}, lidar["height_m"], HANGAR, object_path) if crew_robots else ([], {})
     touched, closest["crane"] = check_bridge(timetable, HANGAR, object_path)
     collisions = sorted(collisions + touched, key=lambda c: c["time_s"])
     for c in collisions:
@@ -226,10 +233,10 @@ def run(object_path, out_dir="out", layout=None, progress=lambda fraction, text:
         progress(count / (count + 1), "Preparing the 3D replay")
         growth = coverage_over_time(points, when, object_path, scan_time)
         growth[-1][1] = result["coverage"][0.1]   # end on the score itself, which uses ten times more surface samples
-        write_replay(out / "replay.html", HANGAR, scans, timetable, points, when, robots, lidar, lidar_spec, collisions, growth)
-    summary = {"layout": layout, "simulated_scan_time_s": scan_time, "crane_moved_m": abs(float(timetable[-1, 1]) - BRIDGE_X), "object_found": len(points) > 0,
+        write_replay(out / "replay.html", HANGAR, scans, timetable, points, when, robots, lidar, lidar_spec, sensors["sick_dl100"]["mount_m"], collisions, growth, absent)
+    summary = {"layout": layout, "perception_sensors": sensor_count, "simulated_scan_time_s": scan_time, "crane_moved_m": abs(float(timetable[-1, 1]) - BRIDGE_X), "object_found": len(points) > 0,
                "output_points": len(points),
-               "wall_clock_s": time.perf_counter() - t0, "units": log, "robots": robot_log, "collisions": collisions, "closest_approach_m": closest, "score": result}
+               "wall_clock_s": time.perf_counter() - t0, "units": log, "robots": robot_log, "robots_not_used": absent, "collisions": collisions, "closest_approach_m": closest, "score": result}
     (out / "run_log.json").write_text(json.dumps(summary, indent=2, default=str), encoding="utf-8")
     cov = result["coverage"]
     print(f"wrote {out / 'scan.ply'} ({len(points):,} points)  coverage @100 mm {cov[0.1] * 100:.2f}%  "

@@ -132,7 +132,7 @@ def test_crane_touching_the_object_is_logged(tower):
 
 
 def test_price_counts_a_crane_scanner_once_and_adds_the_bridge_drive():
-    robots = 2 * (30000 + 899)
+    robots = 2 * (25036 + 899)
     assert cost(LAYOUTS["mixed10"]) == robots + 10 * (2079 + 150)
     assert cost(DESIGN) == robots + 6 * (899 + 150) + 2 * (2079 + 150) + 4064 + 4000
 
@@ -142,3 +142,14 @@ def test_every_design_keeps_the_sensor_limit(name):
     assert len({unit["name"] for unit in LAYOUTS[name]}) == len(LAYOUTS[name])
     assert len(LAYOUTS[name]) + 2 <= MAX_PERCEPTION_SENSORS
 
+
+def test_crane_laser_sees_the_bridge_at_every_stop():
+    spec = SENSORS["sick_dl100"]
+    ray = np.array([[*spec["mount_m"], 1, 0, 0]], np.float32)
+    world = build_world(HANGAR)
+    first, last = CRANE["reach_x_m"]
+    for x in (first, BRIDGE_X, last):
+        world.timetable = np.array([[0.0, x]])
+        distance = float(world.hit_range(ray, np.zeros(1))[0])
+        assert distance == pytest.approx(x - 2 - spec["mount_m"][0], abs=0.01)   # the bridge is 4 m wide
+        assert spec["range_m"]["min"] < distance < spec["range_m"]["max"]

@@ -43,3 +43,17 @@ livox_mid360:     # two on the crane, four on the long walls, one on each ground
   imu: ICM40609 (built in)
   power_w: 6.5
   weight_kg: 0.265
+
+sick_dl100:       # one on the west end wall: measures where the crane bridge stands. It never sees the object
+  product: SICK DL100 (100 m version, such as DL100-21AA2103)
+  datasheet: https://www.sick.com/media/pdf/5/45/245/dataSheet_DL100-21AA2103_1052688_en.pdf
+  fov_deg: {horizontal: 0, vertical: 0}   # a single beam; its spot is 5 mm + 2 mm per metre
+  range_m:
+    min: 0.15
+    max: 100.0    # on reflective tape; the bridge is 0.9 to 76 m away
+  resolution_m: 0.001     # datasheet: 0.1 to 100 mm, selectable
+  point_rate_hz: 1000
+  noise:          # datasheet: accuracy +-2 mm, repeatability 0.5 mm (1 sigma)
+    range_m: 0.01         # derated x5 for the play of the bridge on its rails. Simulated as crane.position_error_m in system.yaml
+  mount_m: [-39.87, 35.0, 21.2]   # laser exit, above the north crane rail; the beam runs along the rail to a reflector on the bridge
+  weight_kg: 0.8

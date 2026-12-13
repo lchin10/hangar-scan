@@ -14,23 +14,28 @@ Ten low-cost lidars, all real products with simulated errors worse than their da
 - **Crane:** two Mid-360 under the bridge see the upper surfaces while the bridge drives as far as the object needs.
 - **Floor:** two Clearpath Husky A300, one Mid-360 each, plan their own routes and scan the undersides.
 
-Bill of materials ($103,017, range $78,659 to $144,768) and system write-up: [bom/hangar-scan-bom.pdf](bom/hangar-scan-bom.pdf).
+A SICK DL100 laser on the end wall measures where the crane bridge stands. With it we use 11 of the 20 allowed sensors.
+
+Bill of materials ($93,219, range $78,789 to $132,768) and system write-up: [bom/hangar-scan-bom.pdf](bom/hangar-scan-bom.pdf).
 Every design choice with its reason: [DECISIONS.md](DECISIONS.md).
 
-| Object | Coverage @100 mm | Simulated scan time | RMS |
-|---|---|---|---|
-| Boeing 787-10 (GMR's sample) | 99.4% | 167 s | 41 mm |
-| 787 turned by 90 deg | 99.2% | 177 s | 41 mm |
-| Jet, 17 x 20 x 5 m | 99.7% | 185 s | 34 mm |
-| Helicopter, 7.3 x 5.4 x 3.2 m | 99.5% | 139 s | 32 mm |
-| Box, 1 m | 82.2% (82% is visible at all) | 77 s | 34 mm |
-| Flange, 0.7 m | 67.2% | 80 s | 28 mm |
+| Object | Coverage @100 mm | Most possible | Same, above 9 cm | Simulated scan time | RMS |
+|---|---|---|---|---|---|
+| Boeing 787-10 (GMR's sample) | 99.4 to 99.8% | 100% | 99.9% | 167 to 236 s | 23 to 24 mm |
+| 787 turned by 90 deg | 99.2% | 100% | 99.9% | 177 s | 29 mm |
+| Jet, 17 x 20 x 5 m | 99.7% | 100% | 99.7% | 185 s | 26 mm |
+| Helicopter, 7.3 x 5.4 x 3.2 m | 98.9% | 100% | 98.9% | 139 s | 29 mm |
+| Box, 1 m | 82.2% | 89.7% | 85.4% | 77 s | 29 mm |
+| Flange, 0.7 m | 67.2% | 100% | 71.7% | 80 s | 27 mm |
 
-Same settings for every object, no collisions in 13 test runs.
+Same settings for every object. No collisions in 24 runs: 12 of the 787 (three robot speeds and one robot instead of two, three random seeds each) and one for each of 12 other objects.
+"Most possible" is the highest coverage any lidar could reach (`python -m eval.visible OBJECT.stl`). The next column leaves out points in the lowest 9 cm, which a lidar with 3 cm noise cannot tell from the floor.
+
+If an object stands in the marked keep-out zone (0.85 m radius) around a robot's parking spot, that robot is not used. The page, the replay and the run log say so.
 
 ## Setup
 
-Python 3.14 (local install).
+Python 3.12 or newer (tested with 3.12 on Linux and 3.14 on Windows).
 
 ```
 python -m pip install -r requirements.txt
@@ -42,7 +47,7 @@ python -m pip install -r requirements.txt
 python run.py --object path/to/object.stl --out out
 ```
 
-Takes about one minute on a laptop (about four for an aircraft on the public page). The stitched cloud is `out/scan.ply`. Open `out/replay.html` in a browser to watch the scan in 3D.
+Takes one to four minutes on a laptop (about six for an aircraft on the public page). The stitched cloud is `out/scan.ply`. Open `out/replay.html` in a browser to watch the scan in 3D.
 Without `--object` it scans the sample 787. `python app.py` opens the same thing as a web page.
 
 ## How the code is split
@@ -62,6 +67,7 @@ Without `--object` it scans the sample 787. `python app.py` opens the same thing
 | Command | What it does |
 |---|---|
 | `python -m eval.score CLOUD.ply [--object data/b787_10.stl]` | Coverage @3 mm and @100 mm, RMS, per-sensor coverage (judge-side scorer) |
+| `python -m eval.visible OBJECT.stl [...]` | Highest coverage any lidar could reach on an object (judge-side) |
 | `python app.py` | Web page at http://127.0.0.1:7860: three steps (Upload, Scan, Results) ending in a 3D replay of the scan (or a button that opens a finished 787 scan at once, if `example/` exists), headline numbers, the `scan.ply` download and, folded away, the scanner pose table and run log. Each scan runs in its own process and has a private link (`?run=...`) |
 | `python run.py [--object STL] [--out DIR]` | One full mission: scan from walls and crane until nothing new appears, go on from the crane while it drives as far as the object needs and while two robots plan their own routes and scan, localize (scanners: survey + ICP, robots: odometry + ICP), merge, collision check. Writes `out/scan.ply`, `out/replay.html` (3D replay with the scanners, their survey markers, the moving crane and both Husky robots, collisions in red, running counts of surface covered and points, open in a browser with internet access) and `out/run_log.json` (pose error per scanner and robot before/after ICP, battery used and recharge time, every collision with time and touching parts, score) |
 | `python run.py --out example` | Saves the finished 787 scan behind the page's example button (not in git; the deploy makes its own) |
@@ -85,7 +91,7 @@ One object STL, in metres, already placed in the hangar frame (origin at floor c
 
 `viewer/models/husky_a300.json` is Clearpath Robotics' official Husky A300 model (`clearpath_common`, BSD-3-Clause, licence in `viewer/models/husky_a300.LICENSE`), reduced for the browser by `viewer/models/build_husky.py`.
 
-`viewer/models/livox_mid360.json` and `viewer/models/livox_avia.json` are our own drawings from the dimensions in Livox's manuals (`build_mid360.py` and `build_avia.py` next to them).
+`viewer/models/livox_mid360.json`, `livox_avia.json` and `sick_dl100.json` are our own drawings from the dimensions in the Livox manuals and the SICK datasheet (`build_mid360.py`, `build_avia.py` and `build_dl100.py` next to them).
 
 ## AI disclosure
 

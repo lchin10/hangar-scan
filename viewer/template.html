@@ -36,11 +36,12 @@
 <div id="view">
   <p id="problem">Loading the 3D view. If it stays empty, the browser cannot reach the 3D library or has no WebGL.</p>
   <div id="views" class="over">
-    <button data-view="overview">Overview</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="below">Low</button><button data-view="object" id="object">Object</button><button data-view="crane" id="crane">Crane scanner</button><button data-view="wall">Wall scanner</button><span id="robots" style="display: contents"></span>
+    <button data-view="overview">Overview</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="below">Low</button><button data-view="object" id="object">Object</button><button data-view="crane" id="crane">Crane scanner</button><button data-view="gauge" id="gauge">Crane laser</button><button data-view="wall">Wall scanner</button><span id="robots" style="display: contents"></span>
     <button id="fov" aria-pressed="true">Fields of view</button>
   </div>
   <div id="legend" class="over">
     <span><i class="dot" style="background: var(--scanner)"></i>Scanner, with the first 10 m of its field of view, 5 m on the robots (bright while recording)</span>
+    <span><i class="dot" style="background: #ff4d4d"></i>Laser that measures the position of the crane</span>
     <span id="legend-points"><i class="dot" style="background: var(--points)"></i>Scanned points</span>
     <span><i class="dot" style="background: var(--robot)"></i>Robot path: dashed = planned, solid = driven</span>
     <span><i class="dot" style="background: var(--marker)"></i>Survey markers: 3 prisms on each scanner bracket, a cross where each robot parks</span>
@@ -103,12 +104,14 @@ const bridgeShape = new THREE.BufferGeometry();
 bridgeShape.setAttribute('position', new THREE.BufferAttribute(metres(data.bridge), 3));
 const bridge = new THREE.Group().add(new THREE.Mesh(bridgeShape, new THREE.MeshLambertMaterial({ color: 0xb08d3c, flatShading: true, side: THREE.DoubleSide })));
 scene.add(bridge);
+let gauge = null, stretchBeam = () => {};   // both set below, if the crane carries scanners
 function moveBridge(seconds) {
   const rows = data.timetable;
   let i = 0;
   while (i < rows.length - 1 && rows[i + 1][0] <= seconds) i++;
   const [t, x] = rows[i], [later, ahead] = rows[i + 1] ?? [t + 1, x];
   bridge.position.x = x + (ahead - x) * (seconds - t) / (later - t) - rows[0][1];
+  stretchBeam();
 }
 
 const model = data.robot_model;
@@ -201,6 +204,21 @@ const scanners = data.scanners.map(s => {
   return { ...s, body, beams };
 });
 
+// Laser that measures where the crane bridge stands: the sensor on the end wall, its beam, and the reflector on the bridge
+if (scanners.some(s => s.on_crane)) {
+  const start = new THREE.Vector3().fromArray(data.gauge.at), hit = new THREE.Vector3(data.timetable[0][1] - 2, start.y, start.z);   // the bridge is 4 m wide
+  const sensor = partMesh(data.gauge.model.body, data.gauge.model.step);
+  sensor.position.copy(start);
+  const beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]), new THREE.LineBasicMaterial({ color: 0xff4d4d }));
+  beam.position.copy(start);
+  const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.3, 0.3), glass);
+  reflector.position.copy(hit);
+  bridge.add(reflector);
+  scene.add(sensor, beam);
+  gauge = { body: sensor, beams: beam, from: [0.35, -0.5, 0.25] };   // from: where the camera stands for the close-up
+  stretchBeam = () => beam.scale.setX(bridge.position.x + hit.x - start.x);
+}
+
 for (const { plan: [[x, y]] } of data.robots) {   // painted cross on the floor where the robot is parked
   for (const size of [[0.6, 0.06], [0.06, 0.6]]) {
     const stripe = new THREE.Mesh(new THREE.PlaneGeometry(...size), gold);
@@ -263,6 +281,7 @@ function showHits(seconds) {
   const past = hits.filter(h => (h.ball.visible = h.time_s <= seconds)), latest = past.at(-1);
   $('hits').classList.toggle('hit', past.length > 0);
   $('hits').textContent = latest ? `Collisions: ${past.length}. ${latest.time_s} s: ${latest.robot} (${latest.part}) touched ${latest.touched}` : 'Collisions: 0';
+  if (data.absent.length) $('hits').textContent += `. Not used: ${data.absent.join(', ')} (object on the parking spot)`;
 }
 
 // How far the scan is: straight line between the two rows around this moment
@@ -290,10 +309,10 @@ function draw() {
 }
 function look(name) {
   const widen = Math.max(1, 1.5 / camera.aspect);   // step back on narrow screens
-  followed = robots.find(r => r.name === name) ?? (name === 'crane' ? scanners.find(s => s.on_crane) : name === 'wall' ? scanners.findLast(s => s.rail) : null) ?? null;
+  followed = robots.find(r => r.name === name) ?? (name === 'crane' ? scanners.find(s => s.on_crane) : name === 'wall' ? scanners.findLast(s => s.rail) : name === 'gauge' ? gauge : null) ?? null;
   if (followed) {
     controls.target.copy(spotOf(followed));
-    camera.position.fromArray(followed.beams.parent === followed.body ? [0.9, followed.body.position.y > 0 ? -1.3 : 1.3, -0.5] : [-2.2, -1.9, 1.5]).multiplyScalar(widen).add(controls.target);
+    camera.position.fromArray(followed.from ?? (followed.beams.parent === followed.body ? [0.9, followed.body.position.y > 0 ? -1.3 : 1.3, -0.5] : [-2.2, -1.9, 1.5])).multiplyScalar(widen).add(controls.target);
   } else if (name === 'object') {
     controls.target.copy(center);
     camera.position.set(0.6, -0.75, 0.45).multiplyScalar(radius * 3 * widen).add(center);
@@ -306,7 +325,7 @@ function look(name) {
   draw();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => look(b.dataset.view));
-$('fov').onclick = () => { const on = $('fov').getAttribute('aria-pressed') !== 'true'; for (const one of [...robots, ...scanners]) one.beams.visible = on; $('fov').setAttribute('aria-pressed', on); draw(); };
+$('fov').onclick = () => { const on = $('fov').getAttribute('aria-pressed') !== 'true'; for (const one of [...robots, ...scanners, ...(gauge ? [gauge] : [])]) one.beams.visible = on; $('fov').setAttribute('aria-pressed', on); draw(); };
 controls.addEventListener('change', draw);
 
 let playing = false, last = 0, now = data.end_s;   // now = replay time in seconds, last = wall clock of the last frame
@@ -359,7 +378,7 @@ new ResizeObserver(() => {
 const empty = when.length === 0;
 $('legend-points').hidden = empty;
 $('object').hidden = empty;
-$('crane').hidden = !scanners.some(s => s.on_crane);
+$('crane').hidden = $('gauge').hidden = !gauge;
 $('time').max = data.end_s;
 $('time').step = 0.1;
 $('speed').value = [1, 2, 5, 10, 20].find(x => data.end_s / x <= 20) ?? 20;   // whole run in 20 s or less

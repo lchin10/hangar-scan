@@ -70,7 +70,7 @@ def price_table(rows):
             source = f"<a href='{escape(r['url'])}'>{escape(r['source'])}</a>" if r["url"] else escape(r["source"])
             body += (f"<tr><td>{escape(r['item'])}</td><td>{escape(r['make'])}<br><small>{escape(r['model'])}</small></td><td class=r>{qty}</td>"
                      f"<td class=r>{usd(unit)}<br><small>{usd(low)} to {usd(high)}</small></td><td class=r>{usd(qty * unit)}</td>"
-                     f"<td>{r['basis']}</td><td>{source}</td><td class=notes>{inline(r['notes']).replace('||', '<br><br>')}</td></tr>")
+                     f"<td>{escape(r['basis'])}</td><td>{source}</td><td class=notes>{inline(r['notes']).replace('||', '<br><br>')}</td></tr>")
         body += f"<tr class=sum><td colspan=4>Subtotal, {group.lower()}</td><td class=r>{usd(sums[0])}</td><td></td><td colspan=2>Range {usd(sums[1])} to {usd(sums[2])}</td></tr>"
         totals = [t + s for t, s in zip(totals, sums)]
     body += f"<tr class=sum><td colspan=4>Total</td><td class=r>{usd(totals[0])}</td><td></td><td colspan=2>Range {usd(totals[1])} to {usd(totals[2])}</td></tr>"
@@ -85,7 +85,7 @@ if __name__ == "__main__":
     table, (total, low, high) = price_table(rows)
     open_price = [int(r["qty"]) * int(r["unit"]) for r in rows if r["basis"] in ("estimate", "quote required")]
     units, robots = log["units"], log["robots"]
-    text = (HERE / "writeup.md").read_text(encoding="utf-8").format(
+    text = re.sub(r"<!--.*?-->", "", (HERE / "writeup.md").read_text(encoding="utf-8"), flags=re.S).format(
         battery=f"{max(r['battery_used'] for r in robots) * 100:.1f}", cov3=f"{log['score']['coverage']['0.003'] * 100:.1f}",
         ang_before=f"{max(u['survey_angle_deg'] for u in units):.2f}", ang_after=f"{max(u['estimate_angle_deg'] for u in units):.2f}",
         odo=f"{max(r['odometry_worst_mm'] for r in robots) / 1000:.1f}", rob=f"{max(r['estimate_worst_mm'] for r in robots) / 10:.0f}",
@@ -93,13 +93,15 @@ if __name__ == "__main__":
     page = f"""<!doctype html><html lang=en><meta charset=utf-8><title>Hangar Scan Challenge: bill of materials</title><style>{CSS}</style>
 <h1>Hangar Scan Challenge: bill of materials</h1>
 <p class=lead>Ten low-cost lidars find and scan an unknown object: two on the moving crane, six on the walls and one on each of two Clearpath Husky robots.
-Prices are in USD. They are estimates from public sources, not quotes. The Notes column justifies each premium item. The system write-up is at the end. Date: 2026-12-12.</p>
+Prices are in USD. They are estimates from public sources, not quotes. The Notes column justifies each premium item. The system write-up is at the end. Date: 2026-12-13.</p>
 <div class=tiles><div><span>Point estimate</span><b>{usd(total)}</b></div><div><span>Range</span><b>{usd(low)} to {usd(high)}</b></div><div><span>Line items</span><b>{len(rows)}</b></div>
 <div><span>No public price</span><b>{len(open_price)} lines, {sum(open_price) / total:.0%} of the value</b></div></div>
 {table}<div class=text>{markdown(text)}</div></html>"""
     source = HERE / "bom.html"
     source.write_text(page, encoding="utf-8")
-    browser = next(path for path in map(shutil.which, BROWSERS) if path)
+    browser = next((path for path in map(shutil.which, BROWSERS) if path), None)
+    if browser is None:
+        sys.exit("No Chrome or Edge found. One of them prints the PDF: install it, or add its path to BROWSERS in this file.")
     subprocess.run([browser, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={HERE / 'hangar-scan-bom.pdf'}", source.as_uri()], check=True, capture_output=True)
     source.unlink()
     print(f"wrote {HERE / 'hangar-scan-bom.pdf'}: {len(rows)} lines, {usd(total)} ({usd(low)} to {usd(high)})")

@@ -37,9 +37,10 @@ ground_robots:       # sim/husky.py: 2 x Clearpath Husky A300
   wheel_separation_m: 0.562   # same controller file
   turn_slip_factor: 1.75      # same file (wheel_separation_multiplier)
   time_step_s: 0.1
-  # Standard battery: 8 h typical use, 3 to 4 h charge (https://clearpathrobotics.com/husky-spec-comparison/).
-  # Derated: 6 h with lidar and radio running, slowest charge. The mounted scanners run on mains power.
-  battery: {runtime_h: 6, charge_h: 4, keep_share: 0.2}   # a robot starts full and must come back with keep_share left
+  # Standard battery, 40 Ah. Clearpath contradicts itself: 4 h on average and 3 to 4 h charge on
+  # https://clearpathrobotics.com/husky-spec-comparison/, but 8 h on https://clearpathrobotics.com/husky-ugv and in the manual.
+  # We take the lowest runtime and the slowest charge. The mounted scanners run on mains power.
+  battery: {runtime_h: 4, charge_h: 4, keep_share: 0.2}   # a robot starts full and must come back with keep_share left
   lidar:
     sensor: livox_mid360
     # Post on the robot's top plate (0.378 m above the floor), then a 3 mm base plate, then the sensor's own
@@ -58,7 +59,8 @@ ground_robots:       # sim/husky.py: 2 x Clearpath Husky A300
     gyro_scale: 0.005
   # Parking spots [x, y, heading deg]: two opposite corners, under the catwalk, where no object should stand.
   # North-west and south-east, because the stairs fill the north-east corner (x 35.7..37.2, y 24.5..34.8).
-  # Two walls close by also fix the start position well.
+  # Two walls close by also fix the start position well. Marked on the floor as keep-out zones with a radius of
+  # obstacle_margin_m: if an object stands there anyway, that robot is not used and the run log says so.
   robots:
     - {name: husky_1, start: [-38.7, 34.7, -45]}
     - {name: husky_2, start: [38.7, -34.7, 135]}
@@ -115,3 +117,6 @@ merge:               # pipeline/merge.py
   cluster_radius_m: 0.5       # after averaging, drop points with fewer than cluster_min_neighbours within this
   cluster_min_neighbours: 8   # radius: 4 random outliers sometimes meet within 10 cm, but stay alone (about 1 per run)
   voxel_m: 0.03               # output: one averaged point per 3 cm voxel
+  plane_cell_m: 0.15          # noise is flattened onto planes fitted to 3 x 3 x 3 cubes of this size, about 45 cm wide
+  plane_min_points: 12        # fewer points do not give a reliable plane
+  plane_max_ratio: 0.5        # flat layer: variance across the plane below this share of the smaller one along it
