@@ -74,7 +74,7 @@ Without `--object` it scans the sample 787. `python app.py` opens the same thing
 | `python -m eval.compare_designs [--designs A B] [--objects STL ...]` | Full run per scanner design, then a table of cost, coverage, RMS and scan time. Finished runs are kept in `out/designs/results.jsonl` and skipped; delete that file after changing the code |
 | `python space/deploy.py` | Uploads the app to the Hugging Face Space (needs `hf auth login`); the Space rebuilds in about 90 s. GitHub Actions does this on every push to `main` once the tests pass (`.github/workflows/deploy.yml`, needs the secret `HF_TOKEN`) |
 | `python bom/build_bom.py example/run_log.json` | Prints `bom/hangar-scan-bom.pdf` from `bom/bom.csv` and `bom/writeup.md` (needs Chrome or Edge) |
-| `python -m pytest` | Isolation guard, scorer vs GMR's sample card, coverage over time, Avia noise/FOV/mounts, how far the crane drives and what its bridge does to scans, survey + ICP localization, Husky speed limits, Mid-360 on a driving robot, robot path from odometry + ICP, floor map and route planner, collision check, web app end to end, private links |
+| `python -m pytest` | Isolation guard, scorer vs GMR's sample card, coverage over time, Avia noise/FOV/mounts, how far the crane drives and what its bridge does to scans, survey + ICP localization, Husky speed limits, Mid-360 on a driving robot, robot path from odometry + ICP, floor map and route planner, collision check, web app end to end, private links, a scan with only the files that the deploy uploads |
 
 ## Input
 
